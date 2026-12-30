@@ -1,0 +1,166 @@
+From a8fc6d8907fa896475a6eeaefcc6ce657f415bf3 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 15:27:40 +0100
+Subject: [PATCH] Add FontRobotoCondensedOverlay
+
+Change-Id: I7e1b7cd77eb913b88d7bee56c5fb5dd9a4b8272b
+---
+ packages/overlays/Android.mk                  |  1 +
+ .../FontRobotoCondensedOverlay/Android.mk     | 29 +++++++++++++++++
+ .../AndroidManifest.xml                       | 31 +++++++++++++++++++
+ .../res/values/config.xml                     | 28 +++++++++++++++++
+ .../res/values/strings.xml                    | 21 +++++++++++++
+ 5 files changed, 110 insertions(+)
+ create mode 100644 packages/overlays/FontRobotoCondensedOverlay/Android.mk
+ create mode 100644 packages/overlays/FontRobotoCondensedOverlay/AndroidManifest.xml
+ create mode 100644 packages/overlays/FontRobotoCondensedOverlay/res/values/config.xml
+ create mode 100644 packages/overlays/FontRobotoCondensedOverlay/res/values/strings.xml
+
+diff --git a/packages/overlays/Android.mk b/packages/overlays/Android.mk
+index de3afeba..607f354b 100644
+--- a/packages/overlays/Android.mk
++++ b/packages/overlays/Android.mk
+@@ -36,6 +36,7 @@ LOCAL_REQUIRED_MODULES := \
+ 	DisplayCutoutEmulationTallOverlay \
+ 	DisplayCutoutEmulationWaterfallOverlay \
+ 	FontNotoSerifSourceOverlay \
++	FontRobotoCondensedOverlay \
+ 	IconPackCircularAndroidOverlay \
+ 	IconPackCircularLauncherOverlay \
+ 	IconPackCircularSettingsOverlay \
+diff --git a/packages/overlays/FontRobotoCondensedOverlay/Android.mk b/packages/overlays/FontRobotoCondensedOverlay/Android.mk
+new file mode 100644
+index 00000000..bbbafbb7
+--- /dev/null
++++ b/packages/overlays/FontRobotoCondensedOverlay/Android.mk
+@@ -0,0 +1,29 @@
++#
++#  Copyright 2019, The Android Open Source Project
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++#
++
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_RRO_THEME := FontRobotoCondensed
++
++LOCAL_PRODUCT_MODULE := true
++
++LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/res
++
++LOCAL_PACKAGE_NAME := FontRobotoCondensedOverlay
++LOCAL_SDK_VERSION := current
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/packages/overlays/FontRobotoCondensedOverlay/AndroidManifest.xml b/packages/overlays/FontRobotoCondensedOverlay/AndroidManifest.xml
+new file mode 100644
+index 00000000..f818d4ca
+--- /dev/null
++++ b/packages/overlays/FontRobotoCondensedOverlay/AndroidManifest.xml
+@@ -0,0 +1,31 @@
++<!--
++/**
++ * Copyright (c) 2019, The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++-->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.android.theme.font.robotocondensed"
++    android:versionCode="1"
++    android:versionName="1.0">
++    <overlay android:targetPackage="android"
++        android:category="android.theme.customization.font"
++        android:priority="1"/>
++
++    <application android:label="@string/font_roboto_condensed_overlay" android:hasCode="false">
++        <meta-data
++            android:name="android.theme.customization.REQUIRED_SYSTEM_FONTS"
++            android:value="serif,serif-bold,source-sans-pro,source-sans-pro-medium" />
++    </application>
++</manifest>
+diff --git a/packages/overlays/FontRobotoCondensedOverlay/res/values/config.xml b/packages/overlays/FontRobotoCondensedOverlay/res/values/config.xml
+new file mode 100644
+index 00000000..7809a97f
+--- /dev/null
++++ b/packages/overlays/FontRobotoCondensedOverlay/res/values/config.xml
+@@ -0,0 +1,28 @@
++<!--
++/**
++ * Copyright (c) 2019, The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++     <!-- Name of a font family to use for body text. -->
++    <string name="config_bodyFontFamily" translatable="false">sans-serif-condensed</string>
++    <!-- Name of a font family to use for medium body text. -->
++    <string name="config_bodyFontFamilyMedium" translatable="false">sans-serif-condensed-medium</string>
++    <!-- Name of a font family to use for headlines. If empty, falls back to platform default -->
++    <string name="config_headlineFontFamily" translatable="false">sans-serif-condensed</string>
++    <!-- Name of the font family used for system surfaces where the font should use medium weight -->
++    <string name="config_headlineFontFamilyMedium" translatable="false">sans-serif-condensed-medium</string>
++</resources>
++
+diff --git a/packages/overlays/FontRobotoCondensedOverlay/res/values/strings.xml b/packages/overlays/FontRobotoCondensedOverlay/res/values/strings.xml
+new file mode 100644
+index 00000000..ae4c46e2
+--- /dev/null
++++ b/packages/overlays/FontRobotoCondensedOverlay/res/values/strings.xml
+@@ -0,0 +1,21 @@
++<!--
++/**
++ * Copyright (c) 2019, The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- Headline / Body font Roboto Condensed overlay -->
++    <string name="font_roboto_condensed_overlay" translatable="false">Roboto Condensed</string>
++</resources>
+-- 
+2.56.1
+

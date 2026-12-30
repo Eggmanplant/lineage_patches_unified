@@ -1,0 +1,26 @@
+From 5320293bef311ce8be2d7bea329f66d351209c76 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:26:12 +0100
+Subject: [PATCH] Settings: Round searchbar
+
+Change-Id: Ie8187c01936b946d71ec37dde7dacbcc6d3c37c5
+---
+ res/values/styles.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 2ce2904..f28b416 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -492,7 +492,7 @@
+ 
+     <style name="SearchBarStyle">
+         <item name="android:layout_margin">@dimen/search_bar_margin</item>
+-        <item name="cardCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
++        <item name="cardCornerRadius">24dp</item>
+         <item name="enforceMaterialTheme">true</item>
+         <item name="cardElevation">3dp</item>
+         <item name="shapeAppearance">@null</item>
+-- 
+2.56.1
+

@@ -1,0 +1,26 @@
+From daa00eac2312e926bd4fcdadca000903480dd090 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:27:26 +0100
+Subject: [PATCH] SettingsIntelligence: Round searchbar
+
+Change-Id: Id24700507c693b8360bd5ec070eed6f8a7fa9fb9
+---
+ res/layout/search_panel.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/res/layout/search_panel.xml b/res/layout/search_panel.xml
+index 82b1e11..74d7152 100644
+--- a/res/layout/search_panel.xml
++++ b/res/layout/search_panel.xml
+@@ -32,7 +32,7 @@
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:layout_margin="@dimen/search_bar_margin"
+-            app:cardCornerRadius="@*android:dimen/config_dialogCornerRadius"
++            app:cardCornerRadius="24dp"
+             app:cardElevation="3dp">
+             <Toolbar
+                 android:id="@+id/search_toolbar"
+-- 
+2.56.1
+

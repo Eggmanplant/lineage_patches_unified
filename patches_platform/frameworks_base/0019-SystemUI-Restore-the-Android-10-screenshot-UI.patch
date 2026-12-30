@@ -1,0 +1,1610 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 09:36:45 +0100
+Subject: [PATCH] SystemUI: Restore the Android 10 screenshot UI
+
+Bring back the screenshot animation that shrinks the captured image to
+the center of the screen and drops it towards the status bar, followed
+by a "Saving screenshot" notification which turns into a heads-up
+notification with the share, edit and delete actions. This replaces the
+corner preview with action chips.
+
+Saving, smart actions, the shutter sound and partial screenshots keep
+using the existing Android 11 code. The notification is built by the
+already present, but so far mostly unused,
+ScreenshotNotificationsController.
+
+As in Android 10, the notification is removed when the screenshot is
+deleted, when a share target is chosen or when it is opened in the
+editor set in config_screenshotEditor.
+
+Images provided by the launcher from the recents view didn't exist in
+Android 10. They use the same animation, fading away in place.
+---
+ packages/SystemUI/AndroidManifest.xml         |    4 +
+ .../SystemUI/res/layout/global_screenshot.xml |   75 +-
+ .../screenshot/ActionProxyReceiver.java       |    5 +
+ .../screenshot/DeleteScreenshotReceiver.java  |    3 +
+ .../systemui/screenshot/GlobalScreenshot.java | 1041 +++++------------
+ .../screenshot/SaveImageInBackgroundTask.java |    9 +-
+ .../screenshot/TakeScreenshotService.java     |   21 +-
+ .../screenshot/TargetChosenReceiver.java      |   32 +
+ 8 files changed, 351 insertions(+), 839 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/screenshot/TargetChosenReceiver.java
+
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index c536b6cb..21820710 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -406,6 +406,10 @@
+         <receiver android:name=".screenshot.ActionProxyReceiver"
+             android:exported="false" />
+ 
++        <!-- Callback for dismissing screenshot notification after a share target is picked -->
++        <receiver android:name=".screenshot.TargetChosenReceiver"
++            android:exported="false" />
++
+         <!-- Callback for deleting screenshot notification -->
+         <receiver android:name=".screenshot.DeleteScreenshotReceiver"
+             android:exported="false" />
+diff --git a/packages/SystemUI/res/layout/global_screenshot.xml b/packages/SystemUI/res/layout/global_screenshot.xml
+index 87b1f2d6..5525c538 100644
+--- a/packages/SystemUI/res/layout/global_screenshot.xml
++++ b/packages/SystemUI/res/layout/global_screenshot.xml
+@@ -1,46 +1,38 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!--
+-  ~ Copyright (C) 2011 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<FrameLayout
+-    xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:id="@+id/global_screenshot_frame"
++<!-- Copyright (C) 2011 The Android Open Source Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+-    <ImageView
+-        android:id="@+id/global_screenshot_actions_background"
+-        android:layout_height="@dimen/screenshot_bg_protection_height"
++    <ImageView android:id="@+id/global_screenshot_background"
+         android:layout_width="match_parent"
+-        android:layout_gravity="bottom"
+-        android:alpha="0.0"
+-        android:src="@drawable/screenshot_actions_background_protection"/>
+-    <ImageView
+-        android:id="@+id/global_screenshot_animated_view"
++        android:layout_height="match_parent"
++        android:src="@android:color/black"
++        android:visibility="gone" />
++    <ImageView android:id="@+id/global_screenshot"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:layout_gravity="top|start"
++        android:layout_gravity="center"
++        android:background="@drawable/screenshot_panel"
+         android:visibility="gone"
+-        android:elevation="@dimen/screenshot_preview_elevation"
+-        android:background="@drawable/screenshot_rounded_corners" />
+-    <ImageView
+-        android:id="@+id/global_screenshot_flash"
++        android:adjustViewBounds="true" />
++    <ImageView android:id="@+id/global_screenshot_flash"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+-        android:visibility="gone"
+-        android:elevation="@dimen/screenshot_preview_elevation"
+-        android:src="@android:color/white"/>
++        android:src="@android:color/white"
++        android:visibility="gone" />
+     <com.android.systemui.screenshot.ScreenshotSelectorView
+         android:id="@+id/global_screenshot_selector"
+         android:layout_width="match_parent"
+@@ -73,19 +65,4 @@
+                 android:layout_width="48dp" />
+         </LinearLayout>
+     </com.android.systemui.screenshot.ScreenshotSelectorView>
+-    <include layout="@layout/global_screenshot_static"/>
+-    <FrameLayout
+-        android:id="@+id/global_screenshot_dismiss_button"
+-        android:layout_width="@dimen/screenshot_dismiss_button_tappable_size"
+-        android:layout_height="@dimen/screenshot_dismiss_button_tappable_size"
+-        android:elevation="7dp"
+-        android:visibility="gone"
+-        android:contentDescription="@string/screenshot_dismiss_ui_description">
+-        <ImageView
+-            android:id="@+id/global_screenshot_dismiss_image"
+-            android:layout_width="match_parent"
+-            android:layout_height="match_parent"
+-            android:layout_margin="@dimen/screenshot_dismiss_button_margin"
+-            android:src="@drawable/screenshot_cancel"/>
+-    </FrameLayout>
+ </FrameLayout>
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ActionProxyReceiver.java b/packages/SystemUI/src/com/android/systemui/screenshot/ActionProxyReceiver.java
+index 3fd7f945..bdf0f841 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ActionProxyReceiver.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ActionProxyReceiver.java
+@@ -19,6 +19,7 @@ package com.android.systemui.screenshot;
+ import static com.android.systemui.screenshot.GlobalScreenshot.ACTION_TYPE_EDIT;
+ import static com.android.systemui.screenshot.GlobalScreenshot.ACTION_TYPE_SHARE;
+ import static com.android.systemui.screenshot.GlobalScreenshot.EXTRA_ACTION_INTENT;
++import static com.android.systemui.screenshot.GlobalScreenshot.EXTRA_CANCEL_NOTIFICATION;
+ import static com.android.systemui.screenshot.GlobalScreenshot.EXTRA_DISALLOW_ENTER_PIP;
+ import static com.android.systemui.screenshot.GlobalScreenshot.EXTRA_ID;
+ import static com.android.systemui.screenshot.GlobalScreenshot.EXTRA_SMART_ACTIONS_ENABLED;
+@@ -74,6 +75,10 @@ public class ActionProxyReceiver extends BroadcastReceiver {
+                 return;
+             }
+ 
++            if (intent.getBooleanExtra(EXTRA_CANCEL_NOTIFICATION, false)) {
++                ScreenshotNotificationsController.cancelScreenshotNotification(context);
++            }
++
+             PendingIntent actionIntent = intent.getParcelableExtra(EXTRA_ACTION_INTENT);
+             ActivityOptions opts = ActivityOptions.makeBasic();
+             opts.setDisallowEnterPictureInPictureWhileLaunching(
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/DeleteScreenshotReceiver.java b/packages/SystemUI/src/com/android/systemui/screenshot/DeleteScreenshotReceiver.java
+index 9028bb57..6cf5e104 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/DeleteScreenshotReceiver.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/DeleteScreenshotReceiver.java
+@@ -54,6 +54,9 @@ public class DeleteScreenshotReceiver extends BroadcastReceiver {
+             return;
+         }
+ 
++        // Clear the notification when the image is deleted
++        ScreenshotNotificationsController.cancelScreenshotNotification(context);
++
+         // And delete the image from the media store
+         final Uri uri = Uri.parse(intent.getStringExtra(SCREENSHOT_URI_ID));
+         mBackgroundExecutor.execute(() -> {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java b/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
+index abd2d42f..c1a05424 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
+@@ -16,9 +16,6 @@
+ 
+ package com.android.systemui.screenshot;
+ 
+-import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+-import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
+-import static android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+ import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+ 
+ import android.animation.Animator;
+@@ -27,38 +24,27 @@ import android.animation.AnimatorSet;
+ import android.animation.LayoutTransition;
+ import android.animation.LayoutTransition.TransitionListener;
+ import android.animation.ValueAnimator;
+-import android.annotation.Nullable;
+ import android.annotation.SuppressLint;
+ import android.app.ActivityManager;
+ import android.app.ActivityTaskManager;
+ import android.app.Notification;
+-import android.app.PendingIntent;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.pm.ActivityInfo;
+ import android.content.pm.PackageManager;
+-import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.graphics.Bitmap;
+ import android.graphics.Color;
+-import android.graphics.Insets;
+-import android.graphics.Outline;
+ import android.graphics.PixelFormat;
+ import android.graphics.PointF;
+ import android.graphics.Rect;
+-import android.graphics.Region;
+-import android.graphics.drawable.BitmapDrawable;
+-import android.graphics.drawable.ColorDrawable;
+-import android.graphics.drawable.Drawable;
+-import android.graphics.drawable.InsetDrawable;
+-import android.graphics.drawable.LayerDrawable;
+ import android.hardware.camera2.CameraManager;
+ import android.media.AudioManager;
+ import android.media.MediaActionSound;
+ import android.net.Uri;
+ import android.os.Handler;
+ import android.os.Looper;
+-import android.os.Message;
++import android.os.PowerManager;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.SystemProperties;
+@@ -66,26 +52,14 @@ import android.os.VibrationEffect;
+ import android.os.Vibrator;
+ import android.provider.Settings;
+ import android.util.DisplayMetrics;
+-import android.util.Log;
+-import android.util.MathUtils;
+ import android.view.Display;
+-import android.view.KeyEvent;
+ import android.view.LayoutInflater;
+-import android.view.MotionEvent;
+ import android.view.Surface;
+ import android.view.SurfaceControl;
+ import android.view.View;
+ import android.view.ViewGroup;
+-import android.view.ViewOutlineProvider;
+-import android.view.ViewTreeObserver;
+-import android.view.WindowInsets;
+ import android.view.WindowManager;
+-import android.view.accessibility.AccessibilityManager;
+-import android.view.animation.AccelerateInterpolator;
+-import android.view.animation.AnimationUtils;
+ import android.view.animation.Interpolator;
+-import android.widget.FrameLayout;
+-import android.widget.HorizontalScrollView;
+ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+ import android.widget.Toast;
+@@ -96,10 +70,8 @@ import com.android.systemui.R;
+ import com.android.systemui.dagger.qualifiers.Main;
+ import com.android.systemui.dagger.qualifiers.UiBackground;
+ import com.android.systemui.shared.system.ActivityManagerWrapper;
+-import com.android.systemui.shared.system.QuickStepContract;
+ import com.android.systemui.shared.system.TaskStackChangeListener;
+ 
+-import java.util.ArrayList;
+ import java.util.List;
+ import java.util.concurrent.Executor;
+ import java.util.function.Consumer;
+@@ -111,7 +83,7 @@ import javax.inject.Singleton;
+  * Class for handling device screen shots
+  */
+ @Singleton
+-public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInsetsListener {
++public class GlobalScreenshot {
+ 
+     /**
+      * POD used in the AsyncTask which saves an image in the background.
+@@ -173,24 +145,17 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+ 
+     private static final String TAG = "GlobalScreenshot";
+ 
+-    private static final long SCREENSHOT_FLASH_IN_DURATION_MS = 133;
+-    private static final long SCREENSHOT_FLASH_OUT_DURATION_MS = 217;
+-    // delay before starting to fade in dismiss button
+-    private static final long SCREENSHOT_TO_CORNER_DISMISS_DELAY_MS = 200;
+-    private static final long SCREENSHOT_TO_CORNER_X_DURATION_MS = 234;
+-    private static final long SCREENSHOT_TO_CORNER_Y_DURATION_MS = 500;
+-    private static final long SCREENSHOT_TO_CORNER_SCALE_DURATION_MS = 234;
+-    private static final long SCREENSHOT_ACTIONS_EXPANSION_DURATION_MS = 400;
+-    private static final long SCREENSHOT_ACTIONS_ALPHA_DURATION_MS = 100;
+-    private static final long SCREENSHOT_DISMISS_Y_DURATION_MS = 350;
+-    private static final long SCREENSHOT_DISMISS_ALPHA_DURATION_MS = 183;
+-    private static final long SCREENSHOT_DISMISS_ALPHA_OFFSET_MS = 50; // delay before starting fade
+-    private static final float SCREENSHOT_ACTIONS_START_SCALE_X = .7f;
+-    private static final float ROUNDED_CORNER_RADIUS = .05f;
+-    private static final int SCREENSHOT_CORNER_DEFAULT_TIMEOUT_MILLIS = 6000;
+-    private static final int MESSAGE_CORNER_TIMEOUT = 2;
+-
+-    private final Interpolator mAccelerateInterpolator = new AccelerateInterpolator();
++    private static final int SCREENSHOT_FLASH_TO_PEAK_DURATION = 130;
++    private static final int SCREENSHOT_DROP_IN_DURATION = 430;
++    private static final int SCREENSHOT_DROP_OUT_DELAY = 500;
++    private static final int SCREENSHOT_DROP_OUT_DURATION = 430;
++    private static final int SCREENSHOT_DROP_OUT_SCALE_DURATION = 370;
++    private static final int SCREENSHOT_FAST_DROP_OUT_DURATION = 320;
++    private static final float BACKGROUND_ALPHA = 0.5f;
++    private static final float SCREENSHOT_SCALE = 1f;
++    private static final float SCREENSHOT_DROP_IN_MIN_SCALE = SCREENSHOT_SCALE * 0.725f;
++    private static final float SCREENSHOT_DROP_OUT_MIN_SCALE = SCREENSHOT_SCALE * 0.45f;
++    private static final float SCREENSHOT_FAST_DROP_OUT_MIN_SCALE = SCREENSHOT_SCALE * 0.6f;
+ 
+     private final ScreenshotNotificationsController mNotificationsController;
+     private final UiEventLogger mUiEventLogger;
+@@ -202,31 +167,22 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+     private final Display mDisplay;
+     private final DisplayMetrics mDisplayMetrics;
+ 
+-    private View mScreenshotLayout;
+-    private LinearLayout mScreenshotButtonsLayout;
+-    private ScreenshotSelectorView mScreenshotSelectorView;
+-    private ImageView mScreenshotAnimatedView;
+-    private ImageView mScreenshotPreview;
+-    private ImageView mScreenshotFlash;
+-    private ImageView mActionsContainerBackground;
+-    private HorizontalScrollView mActionsContainer;
+-    private LinearLayout mActionsView;
+-    private ImageView mBackgroundProtection;
+-    private View mCaptureButton;
+-    private View mCancelButton;
+-    private FrameLayout mDismissButton;
+-
+-    private Bitmap mScreenBitmap;
+-    private SaveImageInBackgroundTask mSaveInBgTask;
+-    private Animator mScreenshotAnimation;
+-    private Runnable mOnCompleteRunnable;
+-    private Animator mDismissAnimation;
+-    private boolean mInDarkMode;
+-    private boolean mDirectionLTR;
+-    private boolean mOrientationPortrait;
++    private final View mScreenshotLayout;
++    private final LinearLayout mScreenshotButtonsLayout;
++    private final ScreenshotSelectorView mScreenshotSelectorView;
++    private final ImageView mBackgroundView;
++    private final ImageView mScreenshotView;
++    private final ImageView mScreenshotFlash;
++    private final View mCaptureButton;
++    private final View mCancelButton;
++
++    private final float mBgPadding;
++    private final float mBgPaddingScale;
+ 
+-    private float mCornerSizeX;
+-    private float mDismissDeltaY;
++    private SaveImageInBackgroundTask mSaveInBgTask;
++    private AnimatorSet mScreenshotAnimation;
++    // Identifies the most recent save, only touched on the main thread
++    private int mLatestSaveId = 0;
+ 
+     private MediaActionSound mCameraSound;
+     private AudioManager mAudioManager;
+@@ -235,27 +191,7 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+     private CameraManager mCameraManager;
+     private int mCamsInUse = 0;
+ 
+-    private int mNavMode;
+-    private int mLeftInset;
+-    private int mRightInset;
+-
+-    // standard material ease
+-    private final Interpolator mFastOutSlowIn;
+-
+-    private final Handler mScreenshotHandler = new Handler(Looper.getMainLooper()) {
+-        @Override
+-        public void handleMessage(Message msg) {
+-            switch (msg.what) {
+-                case MESSAGE_CORNER_TIMEOUT:
+-                    mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_INTERACTION_TIMEOUT);
+-                    GlobalScreenshot.this.dismissScreenshot("timeout", false);
+-                    mOnCompleteRunnable.run();
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }
+-    };
++    private final Handler mScreenshotHandler = new Handler(Looper.getMainLooper());
+ 
+     private ComponentName mTaskComponentName;
+     private PackageManager mPm;
+@@ -296,11 +232,20 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+         mNotificationsController = screenshotNotificationsController;
+         mUiEventLogger = uiEventLogger;
+ 
+-        reloadAssets();
+-        Configuration config = mContext.getResources().getConfiguration();
+-        mInDarkMode = config.isNightModeActive();
+-        mDirectionLTR = config.getLayoutDirection() == View.LAYOUT_DIRECTION_LTR;
+-        mOrientationPortrait = config.orientation == ORIENTATION_PORTRAIT;
++        // Inflate the screenshot layout
++        mScreenshotLayout = LayoutInflater.from(mContext).inflate(R.layout.global_screenshot, null);
++        mScreenshotButtonsLayout = mScreenshotLayout.findViewById(R.id.global_screenshot_buttons);
++        mBackgroundView = mScreenshotLayout.findViewById(R.id.global_screenshot_background);
++        mScreenshotView = mScreenshotLayout.findViewById(R.id.global_screenshot);
++        mScreenshotFlash = mScreenshotLayout.findViewById(R.id.global_screenshot_flash);
++        mScreenshotSelectorView = mScreenshotLayout.findViewById(R.id.global_screenshot_selector);
++        mCaptureButton = mScreenshotLayout.findViewById(R.id.global_screenshot_selector_capture);
++        mCancelButton = mScreenshotLayout.findViewById(R.id.global_screenshot_selector_cancel);
++        mScreenshotLayout.setFocusable(true);
++        mScreenshotSelectorView.setFocusable(true);
++        mScreenshotSelectorView.setFocusableInTouchMode(true);
++        // Intercept and ignore all touch events
++        mScreenshotLayout.setOnTouchListener((v, event) -> true);
+ 
+         // Setup the window that we are going to use
+         mWindowLayoutParams = new WindowManager.LayoutParams(
+@@ -308,8 +253,6 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+                 WindowManager.LayoutParams.TYPE_SCREENSHOT,
+                 WindowManager.LayoutParams.FLAG_FULLSCREEN
+                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+-                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                         | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
+                 PixelFormat.TRANSLUCENT);
+@@ -321,11 +264,9 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+         mDisplayMetrics = new DisplayMetrics();
+         mDisplay.getRealMetrics(mDisplayMetrics);
+ 
+-        mCornerSizeX = resources.getDimensionPixelSize(R.dimen.global_screenshot_x_scale);
+-        mDismissDeltaY = resources.getDimensionPixelSize(R.dimen.screenshot_dismissal_height_delta);
+-
+-        mFastOutSlowIn =
+-                AnimationUtils.loadInterpolator(mContext, android.R.interpolator.fast_out_slow_in);
++        // Scale has to account for both sides of the bg
++        mBgPadding = resources.getDimensionPixelSize(R.dimen.global_screenshot_bg_padding);
++        mBgPaddingScale = mBgPadding / mDisplayMetrics.widthPixels;
+ 
+         // Setup the Camera shutter sound
+         mCameraSound = new MediaActionSound();
+@@ -351,55 +292,27 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+         mTaskListener.onTaskStackChanged();
+     }
+ 
+-    @Override // ViewTreeObserver.OnComputeInternalInsetsListener
+-    public void onComputeInternalInsets(ViewTreeObserver.InternalInsetsInfo inoutInfo) {
+-        inoutInfo.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION);
+-        Region touchRegion = new Region();
+-
+-        Rect screenshotRect = new Rect();
+-        mScreenshotPreview.getBoundsOnScreen(screenshotRect);
+-        touchRegion.op(screenshotRect, Region.Op.UNION);
+-        Rect actionsRect = new Rect();
+-        mActionsContainer.getBoundsOnScreen(actionsRect);
+-        touchRegion.op(actionsRect, Region.Op.UNION);
+-        Rect dismissRect = new Rect();
+-        mDismissButton.getBoundsOnScreen(dismissRect);
+-        touchRegion.op(dismissRect, Region.Op.UNION);
+-
+-        if (QuickStepContract.isGesturalMode(mNavMode)) {
+-            // Receive touches in gesture insets such that they don't cause TOUCH_OUTSIDE
+-            Rect inset = new Rect(0, 0, mLeftInset, mDisplayMetrics.heightPixels);
+-            touchRegion.op(inset, Region.Op.UNION);
+-            inset.set(mDisplayMetrics.widthPixels - mRightInset, 0, mDisplayMetrics.widthPixels,
+-                    mDisplayMetrics.heightPixels);
+-            touchRegion.op(inset, Region.Op.UNION);
+-        }
+-
+-        inoutInfo.touchableRegion.set(touchRegion);
+-    }
+-
+-    void takeScreenshotFullscreen(Consumer<Uri> finisher, Runnable onComplete) {
+-        mOnCompleteRunnable = onComplete;
+-
++    void takeScreenshotFullscreen(Consumer<Uri> finisher, Runnable onComplete,
++            boolean statusBarVisible, boolean navBarVisible) {
+         mDisplay.getRealMetrics(mDisplayMetrics);
+-        takeScreenshotInternal(
+-                finisher,
++        takeScreenshotInternal(finisher, onComplete, statusBarVisible, navBarVisible,
+                 new Rect(0, 0, mDisplayMetrics.widthPixels, mDisplayMetrics.heightPixels));
+     }
+ 
+-    void handleImageAsScreenshot(Bitmap screenshot, Rect screenshotScreenBounds,
+-            Insets visibleInsets, int taskId, int userId, ComponentName topComponent,
+-            Consumer<Uri> finisher, Runnable onComplete) {
+-        // TODO: use task Id, userId, topComponent for smart handler
+-
+-        mOnCompleteRunnable = onComplete;
+-        if (aspectRatiosMatch(screenshot, visibleInsets, screenshotScreenBounds)) {
+-            saveScreenshot(screenshot, finisher, screenshotScreenBounds, visibleInsets, false);
+-        } else {
+-            saveScreenshot(screenshot, finisher,
+-                    new Rect(0, 0, screenshot.getWidth(), screenshot.getHeight()), Insets.NONE,
+-                    true);
++    /**
++     * Handles an image that was captured elsewhere (ie. by the launcher from the recents view) as
++     * if it was a screenshot.
++     */
++    void handleImageAsScreenshot(Bitmap screenshot, Consumer<Uri> finisher, Runnable onComplete) {
++        if (mScreenshotLayout.getParent() != null) {
++            finisher.accept(null);
++            return;
+         }
++
++        mDisplay.getRealMetrics(mDisplayMetrics);
++        // The image doesn't necessarily fill the screen, so just fade it away in place
++        saveScreenshot(screenshot, finisher, onComplete, false /* statusBarVisible */,
++                false /* navBarVisible */);
+     }
+ 
+     void hideScreenshotSelector() {
+@@ -466,15 +379,13 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+      * Displays a screenshot selector
+      */
+     @SuppressLint("ClickableViewAccessibility")
+-    void takeScreenshotPartial(final Consumer<Uri> finisher, Runnable onComplete) {
++    void takeScreenshotPartial(final Consumer<Uri> finisher, final Runnable onComplete,
++            final boolean statusBarVisible, final boolean navBarVisible) {
+         if (mScreenshotLayout.getParent() != null) {
+             finisher.accept(null);
+             return;
+         }
+ 
+-        dismissScreenshot("new screenshot requested", true);
+-        mOnCompleteRunnable = onComplete;
+-
+         setBlockedGesturalNavigation(true);
+         setLockedScreenOrientation(true);
+         mWindowManager.addView(mScreenshotLayout, mWindowLayoutParams);
+@@ -502,7 +413,8 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+                 @Override
+                 public void endTransition(LayoutTransition transition, ViewGroup container,
+                         View view, int transitionType) {
+-                    takeScreenshotInternal(finisher, adjustedRect);
++                    takeScreenshotInternal(finisher, onComplete, statusBarVisible, navBarVisible,
++                            adjustedRect);
+                     transition.removeTransitionListener(this);
+                 }
+             });
+@@ -518,267 +430,78 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+      * Cancels screenshot request
+      */
+     void stopScreenshot() {
+-        // If the selector layer still presents on screen, we hide it.
+-        if (mScreenshotLayout.getParent() != null) {
++        // If the selector layer still presents on screen, we hide it. The animation removes the
++        // layout by itself, and must not be interrupted as the screenshot is saved once it ends.
++        if (mScreenshotLayout.getParent() != null && !isAnimationRunning()) {
+             hideScreenshotSelector();
+         }
+     }
+ 
+-    /**
+-     * Clears current screenshot
+-     */
+-    void dismissScreenshot(String reason, boolean immediate) {
+-        Log.v(TAG, "clearing screenshot: " + reason);
+-        mScreenshotHandler.removeMessages(MESSAGE_CORNER_TIMEOUT);
+-        mScreenshotLayout.getViewTreeObserver().removeOnComputeInternalInsetsListener(this);
+-        if (!immediate) {
+-            mDismissAnimation = createScreenshotDismissAnimation();
+-            mDismissAnimation.addListener(new AnimatorListenerAdapter() {
+-                @Override
+-                public void onAnimationEnd(Animator animation) {
+-                    super.onAnimationEnd(animation);
+-                    clearScreenshot();
+-                }
+-            });
+-            mDismissAnimation.start();
+-        } else {
+-            clearScreenshot();
+-        }
+-    }
+-
+-    private void onConfigChanged(Configuration newConfig) {
+-        boolean needsUpdate = false;
+-        // dark mode
+-        if (newConfig.isNightModeActive()) {
+-            // Night mode is active, we're using dark theme
+-            if (!mInDarkMode) {
+-                mInDarkMode = true;
+-                needsUpdate = true;
+-            }
+-        } else {
+-            // Night mode is not active, we're using the light theme
+-            if (mInDarkMode) {
+-                mInDarkMode = false;
+-                needsUpdate = true;
+-            }
+-        }
+-
+-        // RTL configuration
+-        switch (newConfig.getLayoutDirection()) {
+-            case View.LAYOUT_DIRECTION_LTR:
+-                if (!mDirectionLTR) {
+-                    mDirectionLTR = true;
+-                    needsUpdate = true;
+-                }
+-                break;
+-            case View.LAYOUT_DIRECTION_RTL:
+-                if (mDirectionLTR) {
+-                    mDirectionLTR = false;
+-                    needsUpdate = true;
+-                }
+-                break;
+-        }
+-
+-        // portrait/landscape orientation
+-        switch (newConfig.orientation) {
+-            case ORIENTATION_PORTRAIT:
+-                if (!mOrientationPortrait) {
+-                    mOrientationPortrait = true;
+-                    needsUpdate = true;
+-                }
+-                break;
+-            case ORIENTATION_LANDSCAPE:
+-                if (mOrientationPortrait) {
+-                    mOrientationPortrait = false;
+-                    needsUpdate = true;
+-                }
+-                break;
+-        }
+-
+-        if (needsUpdate) {
+-            reloadAssets();
+-        }
+-
+-        mNavMode = mContext.getResources().getInteger(
+-                com.android.internal.R.integer.config_navBarInteractionMode);
+-    }
+-
+-    /**
+-     * Update assets (called when the dark theme status changes). We only need to update the dismiss
+-     * button and the actions container background, since the buttons are re-inflated on demand.
+-     */
+-    private void reloadAssets() {
+-        boolean wasAttached = mScreenshotLayout != null && mScreenshotLayout.isAttachedToWindow();
+-        if (wasAttached) {
+-            mWindowManager.removeView(mScreenshotLayout);
+-        }
+-
+-        // Inflate the screenshot layout
+-        mScreenshotLayout = LayoutInflater.from(mContext).inflate(R.layout.global_screenshot, null);
+-        mScreenshotButtonsLayout = mScreenshotLayout.findViewById(R.id.global_screenshot_buttons);
+-        // TODO(159460485): Remove this when focus is handled properly in the system
+-        mScreenshotLayout.setOnTouchListener((v, event) -> {
+-            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+-                // Once the user touches outside, stop listening for input
+-                setWindowFocusable(false);
+-            }
+-            return false;
+-        });
+-        mScreenshotLayout.setOnApplyWindowInsetsListener((v, insets) -> {
+-            if (QuickStepContract.isGesturalMode(mNavMode)) {
+-                Insets gestureInsets = insets.getInsets(
+-                        WindowInsets.Type.systemGestures());
+-                mLeftInset = gestureInsets.left;
+-                mRightInset = gestureInsets.right;
+-            } else {
+-                mLeftInset = mRightInset = 0;
+-            }
+-            return mScreenshotLayout.onApplyWindowInsets(insets);
+-        });
+-        mScreenshotLayout.setOnKeyListener((v, keyCode, event) -> {
+-            if (keyCode == KeyEvent.KEYCODE_BACK) {
+-                dismissScreenshot("back pressed", false);
+-                return true;
+-            }
+-            return false;
+-        });
+-        // Get focus so that the key events go to the layout.
+-        mScreenshotLayout.setFocusableInTouchMode(true);
+-        mScreenshotLayout.requestFocus();
+-
+-        mScreenshotAnimatedView =
+-                mScreenshotLayout.findViewById(R.id.global_screenshot_animated_view);
+-        mScreenshotAnimatedView.setClipToOutline(true);
+-        mScreenshotAnimatedView.setOutlineProvider(new ViewOutlineProvider() {
+-            @Override
+-            public void getOutline(View view, Outline outline) {
+-                outline.setRoundRect(new Rect(0, 0, view.getWidth(), view.getHeight()),
+-                        ROUNDED_CORNER_RADIUS * view.getWidth());
+-            }
+-        });
+-        mScreenshotPreview = mScreenshotLayout.findViewById(R.id.global_screenshot_preview);
+-        mScreenshotPreview.setClipToOutline(true);
+-        mScreenshotPreview.setOutlineProvider(new ViewOutlineProvider() {
+-            @Override
+-            public void getOutline(View view, Outline outline) {
+-                outline.setRoundRect(new Rect(0, 0, view.getWidth(), view.getHeight()),
+-                        ROUNDED_CORNER_RADIUS * view.getWidth());
+-            }
+-        });
+-
+-        mActionsContainerBackground = mScreenshotLayout.findViewById(
+-                R.id.global_screenshot_actions_container_background);
+-        mActionsContainer = mScreenshotLayout.findViewById(
+-                R.id.global_screenshot_actions_container);
+-        mActionsView = mScreenshotLayout.findViewById(R.id.global_screenshot_actions);
+-        mBackgroundProtection = mScreenshotLayout.findViewById(
+-                R.id.global_screenshot_actions_background);
+-        mCaptureButton = mScreenshotLayout.findViewById(R.id.global_screenshot_selector_capture);
+-        mCancelButton = mScreenshotLayout.findViewById(R.id.global_screenshot_selector_cancel);
+-        mDismissButton = mScreenshotLayout.findViewById(R.id.global_screenshot_dismiss_button);
+-        mDismissButton.setOnClickListener(view -> {
+-            mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_EXPLICIT_DISMISSAL);
+-            dismissScreenshot("dismiss_button", false);
+-            mOnCompleteRunnable.run();
+-        });
+-
+-        mScreenshotFlash = mScreenshotLayout.findViewById(R.id.global_screenshot_flash);
+-        mScreenshotSelectorView = mScreenshotLayout.findViewById(R.id.global_screenshot_selector);
+-        mScreenshotLayout.setFocusable(true);
+-        mScreenshotSelectorView.setFocusable(true);
+-        mScreenshotSelectorView.setFocusableInTouchMode(true);
+-        mScreenshotAnimatedView.setPivotX(0);
+-        mScreenshotAnimatedView.setPivotY(0);
+-        mActionsContainer.setScrollX(0);
+-
+-        if (wasAttached) {
+-            mWindowManager.addView(mScreenshotLayout, mWindowLayoutParams);
+-        }
++    private boolean isAnimationRunning() {
++        return mScreenshotAnimation != null;
+     }
+ 
+     /**
+      * Takes a screenshot of the current display and shows an animation.
+      */
+-    private void takeScreenshotInternal(Consumer<Uri> finisher, Rect crop) {
++    private void takeScreenshotInternal(Consumer<Uri> finisher, Runnable onComplete,
++            boolean statusBarVisible, boolean navBarVisible, Rect crop) {
+         if (mScreenshotLayout.getParent() != null) {
+             finisher.accept(null);
+             return;
+         }
+ 
+-        // copy the input Rect, since SurfaceControl.screenshot can mutate it
+-        Rect screenRect = new Rect(crop);
+         int rot = mDisplay.getRotation();
+         int width = crop.width();
+         int height = crop.height();
+-        saveScreenshot(SurfaceControl.screenshot(crop, width, height, rot), finisher, screenRect,
+-                Insets.NONE, true);
++        saveScreenshot(SurfaceControl.screenshot(crop, width, height, rot), finisher, onComplete,
++                statusBarVisible, navBarVisible);
+     }
+ 
+-    private void saveScreenshot(Bitmap screenshot, Consumer<Uri> finisher, Rect screenRect,
+-            Insets screenInsets, boolean showFlash) {
+-        if (mScreenshotLayout.isAttachedToWindow()) {
+-            // if we didn't already dismiss for another reason
+-            if (mDismissAnimation == null || !mDismissAnimation.isRunning()) {
+-                mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_REENTERED);
+-            }
+-            dismissScreenshot("new screenshot requested", true);
+-        }
+-
+-        mScreenBitmap = screenshot;
+-
+-        if (mScreenBitmap == null) {
++    private void saveScreenshot(Bitmap screenshot, Consumer<Uri> finisher, Runnable onComplete,
++            boolean statusBarVisible, boolean navBarVisible) {
++        if (screenshot == null) {
+             mNotificationsController.notifyScreenshotError(
+                     R.string.screenshot_failed_to_capture_text);
+             finisher.accept(null);
+-            mOnCompleteRunnable.run();
++            onComplete.run();
+             return;
+         }
+ 
+         if (!isUserSetupComplete()) {
+             // User setup isn't complete, so we don't want to show any UI beyond a toast, as editing
+             // and sharing shouldn't be exposed to the user.
+-            saveScreenshotAndToast(finisher);
++            saveScreenshotAndToast(screenshot, finisher, onComplete);
+             return;
+         }
+ 
+         // Optimizations
+-        mScreenBitmap.setHasAlpha(false);
+-        mScreenBitmap.prepareToDraw();
+-
+-        onConfigChanged(mContext.getResources().getConfiguration());
+-
+-        if (mDismissAnimation != null && mDismissAnimation.isRunning()) {
+-            mDismissAnimation.cancel();
+-        }
+-
+-        // The window is focusable by default
+-        setWindowFocusable(true);
++        screenshot.setHasAlpha(false);
++        screenshot.prepareToDraw();
+ 
+         // Start the post-screenshot animation
+-        startAnimation(finisher, screenRect, screenInsets, showFlash);
++        startAnimation(screenshot, finisher, onComplete, mDisplayMetrics.widthPixels,
++                mDisplayMetrics.heightPixels, statusBarVisible, navBarVisible,
++                getForegroundAppLabel());
+     }
+ 
+     /**
+      * Save the bitmap but don't show the normal screenshot UI.. just a toast (or notification on
+      * failure).
+      */
+-    private void saveScreenshotAndToast(Consumer<Uri> finisher) {
++    private void saveScreenshotAndToast(Bitmap screenshot, Consumer<Uri> finisher,
++            Runnable onComplete) {
+         // Play the shutter sound to notify that we've taken a screenshot
+         mScreenshotHandler.post(() -> {
+             playShutterSound();
+         });
+ 
+-        saveScreenshotInWorkerThread(finisher, new ActionsReadyListener() {
++        saveScreenshotInWorkerThread(screenshot, getForegroundAppLabel(), finisher, onComplete,
++                new ActionsReadyListener() {
+             @Override
+             void onActionsReady(SavedImageData imageData) {
+-                finisher.accept(imageData.uri);
+-                if (imageData.uri == null) {
+-                    mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_NOT_SAVED);
+-                    mNotificationsController.notifyScreenshotError(
+-                            R.string.screenshot_failed_to_capture_text);
+-                } else {
+-                    mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_SAVED);
+-
++                logSuccessOnActionsReady(imageData);
++                if (imageData.uri != null) {
+                     mScreenshotHandler.post(() -> {
+                         Toast.makeText(mContext, R.string.screenshot_saved_title,
+                                 Toast.LENGTH_SHORT).show();
+@@ -789,56 +512,48 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+     }
+ 
+     /**
+-     * Starts the animation after taking the screenshot
++     * Saves the screenshot, and shows its progress and the resulting actions in a notification.
+      */
+-    private void startAnimation(final Consumer<Uri> finisher, Rect screenRect, Insets screenInsets,
+-            boolean showFlash) {
+-        mScreenshotHandler.post(() -> {
+-            if (!mScreenshotLayout.isAttachedToWindow()) {
+-                mWindowManager.addView(mScreenshotLayout, mWindowLayoutParams);
+-            }
+-            mScreenshotAnimatedView.setImageDrawable(
+-                    createScreenDrawable(mScreenBitmap, screenInsets));
+-            setAnimatedViewSize(screenRect.width(), screenRect.height());
+-            // Show when the animation starts
+-            mScreenshotAnimatedView.setVisibility(View.GONE);
+-
+-            mScreenshotPreview.setImageDrawable(createScreenDrawable(mScreenBitmap, screenInsets));
+-            // make static preview invisible (from gone) so we can query its location on screen
+-            mScreenshotPreview.setVisibility(View.INVISIBLE);
+-
+-            mScreenshotHandler.post(() -> {
+-                mScreenshotLayout.getViewTreeObserver().addOnComputeInternalInsetsListener(this);
+-
+-                mScreenshotAnimation =
+-                        createScreenshotDropInAnimation(screenRect, showFlash);
+-
+-                saveScreenshotInWorkerThread(finisher, new ActionsReadyListener() {
+-                    @Override
+-                    void onActionsReady(SavedImageData imageData) {
+-                        showUiOnActionsReady(imageData);
+-                    }
+-                });
++    private void saveScreenshotAndNotify(Bitmap screenshot, String appLabel,
++            Consumer<Uri> finisher, Runnable onComplete) {
++        final int saveId = ++mLatestSaveId;
+ 
+-                playShutterSound();
++        mNotificationsController.reset();
++        mNotificationsController.setImage(screenshot);
++        mNotificationsController.showSavingScreenshotNotification();
+ 
+-                mScreenshotPreview.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+-                mScreenshotPreview.buildLayer();
+-                mScreenshotAnimation.start();
+-            });
++        saveScreenshotInWorkerThread(screenshot, appLabel, finisher, onComplete,
++                new ActionsReadyListener() {
++            @Override
++            void onActionsReady(SavedImageData imageData) {
++                logSuccessOnActionsReady(imageData);
++                if (imageData.uri != null) {
++                    mScreenshotHandler.post(() -> {
++                        // Don't touch the notification if it already belongs to a newer screenshot
++                        if (saveId == mLatestSaveId) {
++                            mNotificationsController.showScreenshotActionsNotification(imageData);
++                        }
++                    });
++                }
++            }
+         });
+     }
+ 
+     /**
+      * Creates a new worker thread and saves the screenshot to the media store.
+      */
+-    private void saveScreenshotInWorkerThread(
+-            Consumer<Uri> finisher, @Nullable ActionsReadyListener actionsReadyListener) {
++    private void saveScreenshotInWorkerThread(Bitmap screenshot, String appLabel,
++            Consumer<Uri> finisher, Runnable onComplete,
++            ActionsReadyListener actionsReadyListener) {
+         SaveImageInBackgroundData data = new SaveImageInBackgroundData();
+-        data.image = mScreenBitmap;
+-        data.finisher = finisher;
++        data.image = screenshot;
++        data.finisher = uri -> {
++            finisher.accept(uri);
++            // Completing unbinds the service, so do it after everything that was already posted
++            mScreenshotHandler.post(onComplete);
++        };
+         data.mActionsReadyListener = actionsReadyListener;
+-        data.appLabel = getForegroundAppLabel();
++        data.appLabel = appLabel;
+ 
+         if (mSaveInBgTask != null) {
+             // just log success/failure for the pre-existing screenshot
+@@ -854,40 +569,6 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+         mSaveInBgTask.execute();
+     }
+ 
+-    /**
+-     * Sets up the action shade and its entrance animation, once we get the screenshot URI.
+-     */
+-    private void showUiOnActionsReady(SavedImageData imageData) {
+-        logSuccessOnActionsReady(imageData);
+-
+-        AccessibilityManager accessibilityManager = (AccessibilityManager)
+-                mContext.getSystemService(Context.ACCESSIBILITY_SERVICE);
+-        long timeoutMs = accessibilityManager.getRecommendedTimeoutMillis(
+-                SCREENSHOT_CORNER_DEFAULT_TIMEOUT_MILLIS,
+-                AccessibilityManager.FLAG_CONTENT_CONTROLS);
+-
+-        mScreenshotHandler.removeMessages(MESSAGE_CORNER_TIMEOUT);
+-        mScreenshotHandler.sendMessageDelayed(
+-                mScreenshotHandler.obtainMessage(MESSAGE_CORNER_TIMEOUT),
+-                timeoutMs);
+-
+-        if (imageData.uri != null) {
+-            mScreenshotHandler.post(() -> {
+-                if (mScreenshotAnimation != null && mScreenshotAnimation.isRunning()) {
+-                    mScreenshotAnimation.addListener(new AnimatorListenerAdapter() {
+-                        @Override
+-                        public void onAnimationEnd(Animator animation) {
+-                            super.onAnimationEnd(animation);
+-                            createScreenshotActionsShadeAnimation(imageData).start();
+-                        }
+-                    });
+-                } else {
+-                    createScreenshotActionsShadeAnimation(imageData).start();
+-                }
+-            });
+-        }
+-    }
+-
+     /**
+      * Logs success/failure of the screenshot saving task, and shows an error if it failed.
+      */
+@@ -895,311 +576,177 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+         if (imageData.uri == null) {
+             mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_NOT_SAVED);
+             mNotificationsController.notifyScreenshotError(
+-                    R.string.screenshot_failed_to_capture_text);
++                    R.string.screenshot_failed_to_save_text);
+         } else {
+             mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_SAVED);
+         }
+     }
+ 
+-    private AnimatorSet createScreenshotDropInAnimation(Rect bounds, boolean showFlash) {
+-        Rect previewBounds = new Rect();
+-        mScreenshotPreview.getBoundsOnScreen(previewBounds);
+-
+-        float cornerScale =
+-                mCornerSizeX / (mOrientationPortrait ? bounds.width() : bounds.height());
+-        final float currentScale = 1f;
+-
+-        mScreenshotAnimatedView.setScaleX(currentScale);
+-        mScreenshotAnimatedView.setScaleY(currentScale);
+-
+-        mDismissButton.setAlpha(0);
+-        mDismissButton.setVisibility(View.VISIBLE);
+-
+-        AnimatorSet dropInAnimation = new AnimatorSet();
+-        ValueAnimator flashInAnimator = ValueAnimator.ofFloat(0, 1);
+-        flashInAnimator.setDuration(SCREENSHOT_FLASH_IN_DURATION_MS);
+-        flashInAnimator.setInterpolator(mFastOutSlowIn);
+-        flashInAnimator.addUpdateListener(animation ->
+-                mScreenshotFlash.setAlpha((float) animation.getAnimatedValue()));
+-
+-        ValueAnimator flashOutAnimator = ValueAnimator.ofFloat(1, 0);
+-        flashOutAnimator.setDuration(SCREENSHOT_FLASH_OUT_DURATION_MS);
+-        flashOutAnimator.setInterpolator(mFastOutSlowIn);
+-        flashOutAnimator.addUpdateListener(animation ->
+-                mScreenshotFlash.setAlpha((float) animation.getAnimatedValue()));
+-
+-        // animate from the current location, to the static preview location
+-        final PointF startPos = new PointF(bounds.centerX(), bounds.centerY());
+-        final PointF finalPos = new PointF(previewBounds.centerX(), previewBounds.centerY());
+-
+-        ValueAnimator toCorner = ValueAnimator.ofFloat(0, 1);
+-        toCorner.setDuration(SCREENSHOT_TO_CORNER_Y_DURATION_MS);
+-        float xPositionPct =
+-                SCREENSHOT_TO_CORNER_X_DURATION_MS / (float) SCREENSHOT_TO_CORNER_Y_DURATION_MS;
+-        float dismissPct =
+-                SCREENSHOT_TO_CORNER_DISMISS_DELAY_MS / (float) SCREENSHOT_TO_CORNER_Y_DURATION_MS;
+-        float scalePct =
+-                SCREENSHOT_TO_CORNER_SCALE_DURATION_MS / (float) SCREENSHOT_TO_CORNER_Y_DURATION_MS;
+-        toCorner.addUpdateListener(animation -> {
+-            float t = animation.getAnimatedFraction();
+-            if (t < scalePct) {
+-                float scale = MathUtils.lerp(
+-                        currentScale, cornerScale, mFastOutSlowIn.getInterpolation(t / scalePct));
+-                mScreenshotAnimatedView.setScaleX(scale);
+-                mScreenshotAnimatedView.setScaleY(scale);
+-            } else {
+-                mScreenshotAnimatedView.setScaleX(cornerScale);
+-                mScreenshotAnimatedView.setScaleY(cornerScale);
+-            }
+-
+-            float currentScaleX = mScreenshotAnimatedView.getScaleX();
+-            float currentScaleY = mScreenshotAnimatedView.getScaleY();
++    /**
++     * Starts the animation after taking the screenshot
++     */
++    private void startAnimation(Bitmap screenshot, Consumer<Uri> finisher, Runnable onComplete,
++            int w, int h, boolean statusBarVisible, boolean navBarVisible, String appLabel) {
++        // If power save is on, show a toast so there is some visual indication that a screenshot
++        // has been taken.
++        PowerManager powerManager = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
++        if (powerManager.isPowerSaveMode()) {
++            Toast.makeText(mContext, R.string.screenshot_saved_title, Toast.LENGTH_SHORT).show();
++        }
+ 
+-            if (t < xPositionPct) {
+-                float xCenter = MathUtils.lerp(startPos.x, finalPos.x,
+-                        mFastOutSlowIn.getInterpolation(t / xPositionPct));
+-                mScreenshotAnimatedView.setX(xCenter - bounds.width() * currentScaleX / 2f);
+-            } else {
+-                mScreenshotAnimatedView.setX(finalPos.x - bounds.width() * currentScaleX / 2f);
+-            }
+-            float yCenter = MathUtils.lerp(
+-                    startPos.y, finalPos.y, mFastOutSlowIn.getInterpolation(t));
+-            mScreenshotAnimatedView.setY(yCenter - bounds.height() * currentScaleY / 2f);
+-
+-            if (t >= dismissPct) {
+-                mDismissButton.setAlpha((t - dismissPct) / (1 - dismissPct));
+-                float currentX = mScreenshotAnimatedView.getX();
+-                float currentY = mScreenshotAnimatedView.getY();
+-                mDismissButton.setY(currentY - mDismissButton.getHeight() / 2f);
+-                if (mDirectionLTR) {
+-                    mDismissButton.setX(currentX
+-                            + bounds.width() * currentScaleX - mDismissButton.getWidth() / 2f);
+-                } else {
+-                    mDismissButton.setX(currentX - mDismissButton.getWidth() / 2f);
+-                }
+-            }
+-        });
++        // Add the view for the animation
++        mScreenshotView.setImageBitmap(screenshot);
++        mScreenshotLayout.requestFocus();
++        mWindowManager.addView(mScreenshotLayout, mWindowLayoutParams);
+ 
+-        toCorner.addListener(new AnimatorListenerAdapter() {
++        // Setup the animation with the screenshot just taken
++        mScreenshotAnimation = new AnimatorSet();
++        mScreenshotAnimation.playSequentially(createScreenshotDropInAnimation(),
++                createScreenshotDropOutAnimation(w, h, statusBarVisible, navBarVisible));
++        mScreenshotAnimation.addListener(new AnimatorListenerAdapter() {
+             @Override
+-            public void onAnimationStart(Animator animation) {
+-                super.onAnimationStart(animation);
+-                mScreenshotAnimatedView.setVisibility(View.VISIBLE);
+-            }
+-        });
++            public void onAnimationEnd(Animator animation) {
++                mScreenshotAnimation = null;
++                mWindowManager.removeView(mScreenshotLayout);
+ 
+-        mScreenshotFlash.setAlpha(0f);
+-        mScreenshotFlash.setVisibility(View.VISIBLE);
++                // Clear any references to the bitmap
++                mScreenshotView.setImageBitmap(null);
+ 
+-        if (showFlash) {
+-            dropInAnimation.play(flashOutAnimator).after(flashInAnimator);
+-            dropInAnimation.play(flashOutAnimator).with(toCorner);
+-        } else {
+-            dropInAnimation.play(toCorner);
+-        }
+-
+-        dropInAnimation.addListener(new AnimatorListenerAdapter() {
+-            @Override
+-            public void onAnimationEnd(Animator animation) {
+-                super.onAnimationEnd(animation);
+-                mDismissButton.setAlpha(1);
+-                float dismissOffset = mDismissButton.getWidth() / 2f;
+-                float finalDismissX = mDirectionLTR
+-                        ? finalPos.x - dismissOffset + bounds.width() * cornerScale / 2f
+-                        : finalPos.x - dismissOffset - bounds.width() * cornerScale / 2f;
+-                mDismissButton.setX(finalDismissX);
+-                mDismissButton.setY(
+-                        finalPos.y - dismissOffset - bounds.height() * cornerScale / 2f);
+-                mScreenshotAnimatedView.setScaleX(1);
+-                mScreenshotAnimatedView.setScaleY(1);
+-                mScreenshotAnimatedView.setX(finalPos.x - bounds.width() * cornerScale / 2f);
+-                mScreenshotAnimatedView.setY(finalPos.y - bounds.height() * cornerScale / 2f);
+-                mScreenshotAnimatedView.setVisibility(View.GONE);
+-                mScreenshotPreview.setVisibility(View.VISIBLE);
+-                mScreenshotLayout.forceLayout();
++                // Save the screenshot once we have a bit of time now
++                saveScreenshotAndNotify(screenshot, appLabel, finisher, onComplete);
+             }
+         });
++        // Only runs once the layout is attached, which is needed to build the layer
++        mScreenshotLayout.post(() -> {
++            playShutterSound();
+ 
+-        return dropInAnimation;
++            mScreenshotView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
++            mScreenshotView.buildLayer();
++            mScreenshotAnimation.start();
++        });
+     }
+ 
+-    private ValueAnimator createScreenshotActionsShadeAnimation(SavedImageData imageData) {
+-        LayoutInflater inflater = LayoutInflater.from(mContext);
+-        mActionsView.removeAllViews();
+-        mScreenshotLayout.invalidate();
+-        mScreenshotLayout.requestLayout();
+-        mScreenshotLayout.getViewTreeObserver().dispatchOnGlobalLayout();
+-
+-        // By default the activities won't be able to start immediately; override this to keep
+-        // the same behavior as if started from a notification
+-        try {
+-            ActivityManager.getService().resumeAppSwitches();
+-        } catch (RemoteException e) {
+-        }
++    private ValueAnimator createScreenshotDropInAnimation() {
++        final float flashPeakDurationPct = ((float) (SCREENSHOT_FLASH_TO_PEAK_DURATION)
++                / SCREENSHOT_DROP_IN_DURATION);
++        final float flashDurationPct = 2f * flashPeakDurationPct;
++        final Interpolator flashAlphaInterpolator = x -> {
++            // Flash the flash view in and out quickly
++            if (x <= flashDurationPct) {
++                return (float) Math.sin(Math.PI * (x / flashDurationPct));
++            }
++            return 0;
++        };
++        final Interpolator scaleInterpolator = x -> {
++            // We start scaling when the flash is at it's peak
++            if (x < flashPeakDurationPct) {
++                return 0;
++            }
++            return (x - flashDurationPct) / (1f - flashDurationPct);
++        };
+ 
+-        ArrayList<ScreenshotActionChip> chips = new ArrayList<>();
+-
+-        for (Notification.Action smartAction : imageData.smartActions) {
+-            ScreenshotActionChip actionChip = (ScreenshotActionChip) inflater.inflate(
+-                    R.layout.global_screenshot_action_chip, mActionsView, false);
+-            actionChip.setText(smartAction.title);
+-            actionChip.setIcon(smartAction.getIcon(), false);
+-            actionChip.setPendingIntent(smartAction.actionIntent,
+-                    () -> {
+-                        mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_SMART_ACTION_TAPPED);
+-                        dismissScreenshot("chip tapped", false);
+-                        mOnCompleteRunnable.run();
+-                    });
+-            mActionsView.addView(actionChip);
+-            chips.add(actionChip);
++        if (mContext.getResources().getConfiguration().isNightModeActive()) {
++            mScreenshotView.getBackground().setTint(Color.BLACK);
++        } else {
++            mScreenshotView.getBackground().setTintList(null);
+         }
+ 
+-        ScreenshotActionChip shareChip = (ScreenshotActionChip) inflater.inflate(
+-                R.layout.global_screenshot_action_chip, mActionsView, false);
+-        shareChip.setText(imageData.shareAction.title);
+-        shareChip.setIcon(imageData.shareAction.getIcon(), true);
+-        shareChip.setPendingIntent(imageData.shareAction.actionIntent, () -> {
+-            mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_SHARE_TAPPED);
+-            dismissScreenshot("chip tapped", false);
+-            mOnCompleteRunnable.run();
+-        });
+-        mActionsView.addView(shareChip);
+-        chips.add(shareChip);
+-
+-        ScreenshotActionChip editChip = (ScreenshotActionChip) inflater.inflate(
+-                R.layout.global_screenshot_action_chip, mActionsView, false);
+-        editChip.setText(imageData.editAction.title);
+-        editChip.setIcon(imageData.editAction.getIcon(), true);
+-        editChip.setPendingIntent(imageData.editAction.actionIntent, () -> {
+-            mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_EDIT_TAPPED);
+-            dismissScreenshot("chip tapped", false);
+-            mOnCompleteRunnable.run();
+-        });
+-        mActionsView.addView(editChip);
+-        chips.add(editChip);
++        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
++        anim.setDuration(SCREENSHOT_DROP_IN_DURATION);
++        anim.addListener(new AnimatorListenerAdapter() {
++            @Override
++            public void onAnimationStart(Animator animation) {
++                mBackgroundView.setAlpha(0f);
++                mBackgroundView.setVisibility(View.VISIBLE);
++                mScreenshotView.setAlpha(0f);
++                mScreenshotView.setTranslationX(0f);
++                mScreenshotView.setTranslationY(0f);
++                mScreenshotView.setScaleX(SCREENSHOT_SCALE + mBgPaddingScale);
++                mScreenshotView.setScaleY(SCREENSHOT_SCALE + mBgPaddingScale);
++                mScreenshotView.setVisibility(View.VISIBLE);
++                mScreenshotFlash.setAlpha(0f);
++                mScreenshotFlash.setVisibility(View.VISIBLE);
++            }
+ 
+-        mScreenshotPreview.setOnClickListener(v -> {
+-            try {
+-                imageData.editAction.actionIntent.send();
+-                mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_PREVIEW_TAPPED);
+-                dismissScreenshot("screenshot preview tapped", false);
+-                mOnCompleteRunnable.run();
+-            } catch (PendingIntent.CanceledException e) {
+-                Log.e(TAG, "Intent cancelled", e);
++            @Override
++            public void onAnimationEnd(Animator animation) {
++                mScreenshotFlash.setVisibility(View.GONE);
+             }
+         });
+-        mScreenshotPreview.setContentDescription(imageData.editAction.title);
+-
+-        // remove the margin from the last chip so that it's correctly aligned with the end
+-        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams)
+-                mActionsView.getChildAt(mActionsView.getChildCount() - 1).getLayoutParams();
+-        params.setMarginEnd(0);
+-
+-        ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
+-        animator.setDuration(SCREENSHOT_ACTIONS_EXPANSION_DURATION_MS);
+-        float alphaFraction = (float) SCREENSHOT_ACTIONS_ALPHA_DURATION_MS
+-                / SCREENSHOT_ACTIONS_EXPANSION_DURATION_MS;
+-        mActionsContainer.setAlpha(0f);
+-        mActionsContainerBackground.setAlpha(0f);
+-        mActionsContainer.setVisibility(View.VISIBLE);
+-        mActionsContainerBackground.setVisibility(View.VISIBLE);
+-
+-        animator.addUpdateListener(animation -> {
+-            float t = animation.getAnimatedFraction();
+-            mBackgroundProtection.setAlpha(t);
+-            float containerAlpha = t < alphaFraction ? t / alphaFraction : 1;
+-            mActionsContainer.setAlpha(containerAlpha);
+-            mActionsContainerBackground.setAlpha(containerAlpha);
+-            float containerScale = SCREENSHOT_ACTIONS_START_SCALE_X
+-                    + (t * (1 - SCREENSHOT_ACTIONS_START_SCALE_X));
+-            mActionsContainer.setScaleX(containerScale);
+-            mActionsContainerBackground.setScaleX(containerScale);
+-            for (ScreenshotActionChip chip : chips) {
+-                chip.setAlpha(t);
+-                chip.setScaleX(1 / containerScale); // invert to keep size of children constant
+-            }
+-            mActionsContainer.setScrollX(mDirectionLTR ? 0 : mActionsContainer.getWidth());
+-            mActionsContainer.setPivotX(mDirectionLTR ? 0 : mActionsContainer.getWidth());
+-            mActionsContainerBackground.setPivotX(
+-                    mDirectionLTR ? 0 : mActionsContainerBackground.getWidth());
++        anim.addUpdateListener(animation -> {
++            float t = (Float) animation.getAnimatedValue();
++            float scaleT = (SCREENSHOT_SCALE + mBgPaddingScale)
++                    - scaleInterpolator.getInterpolation(t)
++                    * (SCREENSHOT_SCALE - SCREENSHOT_DROP_IN_MIN_SCALE);
++            mBackgroundView.setAlpha(scaleInterpolator.getInterpolation(t) * BACKGROUND_ALPHA);
++            mScreenshotView.setAlpha(t);
++            mScreenshotView.setScaleX(scaleT);
++            mScreenshotView.setScaleY(scaleT);
++            mScreenshotFlash.setAlpha(flashAlphaInterpolator.getInterpolation(t));
+         });
+-        return animator;
++        return anim;
+     }
+ 
+-    private AnimatorSet createScreenshotDismissAnimation() {
+-        ValueAnimator alphaAnim = ValueAnimator.ofFloat(0, 1);
+-        alphaAnim.setStartDelay(SCREENSHOT_DISMISS_ALPHA_OFFSET_MS);
+-        alphaAnim.setDuration(SCREENSHOT_DISMISS_ALPHA_DURATION_MS);
+-        alphaAnim.addUpdateListener(animation -> {
+-            mScreenshotLayout.setAlpha(1 - animation.getAnimatedFraction());
+-        });
+-
+-        ValueAnimator yAnim = ValueAnimator.ofFloat(0, 1);
+-        yAnim.setInterpolator(mAccelerateInterpolator);
+-        yAnim.setDuration(SCREENSHOT_DISMISS_Y_DURATION_MS);
+-        float screenshotStartY = mScreenshotPreview.getTranslationY();
+-        float dismissStartY = mDismissButton.getTranslationY();
+-        yAnim.addUpdateListener(animation -> {
+-            float yDelta = MathUtils.lerp(0, mDismissDeltaY, animation.getAnimatedFraction());
+-            mScreenshotPreview.setTranslationY(screenshotStartY + yDelta);
+-            mDismissButton.setTranslationY(dismissStartY + yDelta);
+-            mActionsContainer.setTranslationY(yDelta);
+-            mActionsContainerBackground.setTranslationY(yDelta);
++    private ValueAnimator createScreenshotDropOutAnimation(int w, int h, boolean statusBarVisible,
++            boolean navBarVisible) {
++        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
++        anim.setStartDelay(SCREENSHOT_DROP_OUT_DELAY);
++        anim.addListener(new AnimatorListenerAdapter() {
++            @Override
++            public void onAnimationEnd(Animator animation) {
++                mBackgroundView.setVisibility(View.GONE);
++                mScreenshotView.setVisibility(View.GONE);
++                mScreenshotView.setLayerType(View.LAYER_TYPE_NONE, null);
++            }
+         });
+ 
+-        AnimatorSet animSet = new AnimatorSet();
+-        animSet.play(yAnim).with(alphaAnim);
+-
+-        return animSet;
+-    }
+-
+-    private void clearScreenshot() {
+-        if (mScreenshotLayout.isAttachedToWindow()) {
+-            mWindowManager.removeView(mScreenshotLayout);
+-        }
+-
+-        // Clear any references to the bitmap
+-        mScreenshotPreview.setImageDrawable(null);
+-        mScreenshotAnimatedView.setImageDrawable(null);
+-        mScreenshotAnimatedView.setVisibility(View.GONE);
+-        mActionsContainerBackground.setVisibility(View.GONE);
+-        mActionsContainer.setVisibility(View.GONE);
+-        mBackgroundProtection.setAlpha(0f);
+-        mDismissButton.setVisibility(View.GONE);
+-        mScreenshotPreview.setVisibility(View.GONE);
+-        mScreenshotPreview.setLayerType(View.LAYER_TYPE_NONE, null);
+-        mScreenshotPreview.setContentDescription(
+-                mContext.getResources().getString(R.string.screenshot_preview_description));
+-        mScreenshotPreview.setOnClickListener(null);
+-        mScreenshotLayout.setAlpha(1);
+-        mDismissButton.setTranslationY(0);
+-        mActionsContainer.setTranslationY(0);
+-        mActionsContainerBackground.setTranslationY(0);
+-        mScreenshotPreview.setTranslationY(0);
+-        hideScreenshotSelector();
+-    }
+-
+-    private void setAnimatedViewSize(int width, int height) {
+-        ViewGroup.LayoutParams layoutParams = mScreenshotAnimatedView.getLayoutParams();
+-        layoutParams.width = width;
+-        layoutParams.height = height;
+-        mScreenshotAnimatedView.setLayoutParams(layoutParams);
+-    }
+-
+-    /**
+-     * Updates the window focusability.  If the window is already showing, then it updates the
+-     * window immediately, otherwise the layout params will be applied when the window is next
+-     * shown.
+-     */
+-    private void setWindowFocusable(boolean focusable) {
+-        if (focusable) {
+-            mWindowLayoutParams.flags &= ~FLAG_NOT_FOCUSABLE;
++        if (!statusBarVisible || !navBarVisible) {
++            // There is no status bar/nav bar, so just fade the screenshot away in place
++            anim.setDuration(SCREENSHOT_FAST_DROP_OUT_DURATION);
++            anim.addUpdateListener(animation -> {
++                float t = (Float) animation.getAnimatedValue();
++                float scaleT = (SCREENSHOT_DROP_IN_MIN_SCALE + mBgPaddingScale)
++                        - t * (SCREENSHOT_DROP_IN_MIN_SCALE - SCREENSHOT_FAST_DROP_OUT_MIN_SCALE);
++                mBackgroundView.setAlpha((1f - t) * BACKGROUND_ALPHA);
++                mScreenshotView.setAlpha(1f - t);
++                mScreenshotView.setScaleX(scaleT);
++                mScreenshotView.setScaleY(scaleT);
++            });
+         } else {
+-            mWindowLayoutParams.flags |= FLAG_NOT_FOCUSABLE;
+-        }
+-        if (mScreenshotLayout.isAttachedToWindow()) {
+-            mWindowManager.updateViewLayout(mScreenshotLayout, mWindowLayoutParams);
++            // In the case where there is a status bar, animate to the origin of the bar (top-left)
++            final float scaleDurationPct = (float) SCREENSHOT_DROP_OUT_SCALE_DURATION
++                    / SCREENSHOT_DROP_OUT_DURATION;
++            final Interpolator scaleInterpolator = x -> {
++                if (x < scaleDurationPct) {
++                    // Decelerate, and scale the input accordingly
++                    return (float) (1f - Math.pow(1f - (x / scaleDurationPct), 2f));
++                }
++                return 1f;
++            };
++
++            // Determine the bounds of how to scale
++            float halfScreenWidth = (w - 2f * mBgPadding) / 2f;
++            float halfScreenHeight = (h - 2f * mBgPadding) / 2f;
++            final PointF finalPos = new PointF(
++                    -halfScreenWidth + SCREENSHOT_DROP_OUT_MIN_SCALE * halfScreenWidth,
++                    -halfScreenHeight + SCREENSHOT_DROP_OUT_MIN_SCALE * halfScreenHeight);
++
++            // Animate the screenshot to the status bar
++            anim.setDuration(SCREENSHOT_DROP_OUT_DURATION);
++            anim.addUpdateListener(animation -> {
++                float t = (Float) animation.getAnimatedValue();
++                float scaleT = (SCREENSHOT_DROP_IN_MIN_SCALE + mBgPaddingScale)
++                        - scaleInterpolator.getInterpolation(t)
++                        * (SCREENSHOT_DROP_IN_MIN_SCALE - SCREENSHOT_DROP_OUT_MIN_SCALE);
++                mBackgroundView.setAlpha((1f - t) * BACKGROUND_ALPHA);
++                mScreenshotView.setAlpha(1f - scaleInterpolator.getInterpolation(t));
++                mScreenshotView.setScaleX(scaleT);
++                mScreenshotView.setScaleY(scaleT);
++                mScreenshotView.setTranslationX(t * finalPos.x);
++                mScreenshotView.setTranslationY(t * finalPos.y);
++            });
+         }
++        return anim;
+     }
+ 
+     private boolean isUserSetupComplete() {
+@@ -1207,64 +754,6 @@ public class GlobalScreenshot implements ViewTreeObserver.OnComputeInternalInset
+                 SETTINGS_SECURE_USER_SETUP_COMPLETE, 0) == 1;
+     }
+ 
+-    /** Does the aspect ratio of the bitmap with insets removed match the bounds. */
+-    private boolean aspectRatiosMatch(Bitmap bitmap, Insets bitmapInsets, Rect screenBounds) {
+-        int insettedWidth = bitmap.getWidth() - bitmapInsets.left - bitmapInsets.right;
+-        int insettedHeight = bitmap.getHeight() - bitmapInsets.top - bitmapInsets.bottom;
+-
+-        if (insettedHeight == 0 || insettedWidth == 0 || bitmap.getWidth() == 0
+-                || bitmap.getHeight() == 0) {
+-            Log.e(TAG, String.format(
+-                    "Provided bitmap and insets create degenerate region: %dx%d %s",
+-                    bitmap.getWidth(), bitmap.getHeight(), bitmapInsets));
+-            return false;
+-        }
+-
+-        float insettedBitmapAspect = ((float) insettedWidth) / insettedHeight;
+-        float boundsAspect = ((float) screenBounds.width()) / screenBounds.height();
+-
+-        boolean matchWithinTolerance = Math.abs(insettedBitmapAspect - boundsAspect) < 0.1f;
+-        if (!matchWithinTolerance) {
+-            Log.d(TAG, String.format("aspectRatiosMatch: don't match bitmap: %f, bounds: %f",
+-                    insettedBitmapAspect, boundsAspect));
+-        }
+-
+-        return matchWithinTolerance;
+-    }
+-
+-    /**
+-     * Create a drawable using the size of the bitmap and insets as the fractional inset parameters.
+-     */
+-    private Drawable createScreenDrawable(Bitmap bitmap, Insets insets) {
+-        int insettedWidth = bitmap.getWidth() - insets.left - insets.right;
+-        int insettedHeight = bitmap.getHeight() - insets.top - insets.bottom;
+-
+-        BitmapDrawable bitmapDrawable = new BitmapDrawable(mContext.getResources(), bitmap);
+-        if (insettedHeight == 0 || insettedWidth == 0 || bitmap.getWidth() == 0
+-                || bitmap.getHeight() == 0) {
+-            Log.e(TAG, String.format(
+-                    "Can't create insetted drawable, using 0 insets "
+-                            + "bitmap and insets create degenerate region: %dx%d %s",
+-                    bitmap.getWidth(), bitmap.getHeight(), insets));
+-            return bitmapDrawable;
+-        }
+-
+-        InsetDrawable insetDrawable = new InsetDrawable(bitmapDrawable,
+-                -1f * insets.left / insettedWidth,
+-                -1f * insets.top / insettedHeight,
+-                -1f * insets.right / insettedWidth,
+-                -1f * insets.bottom / insettedHeight);
+-
+-        if (insets.left < 0 || insets.top < 0 || insets.right < 0 || insets.bottom < 0) {
+-            // Are any of the insets negative, meaning the bitmap is smaller than the bounds so need
+-            // to fill in the background of the drawable.
+-            return new LayerDrawable(new Drawable[]{
+-                    new ColorDrawable(Color.BLACK), insetDrawable});
+-        } else {
+-            return insetDrawable;
+-        }
+-    }
+-
+     private void playShutterSound() {
+         boolean playSound = readCameraSoundForced() && mCamsInUse > 0;
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/SaveImageInBackgroundTask.java b/packages/SystemUI/src/com/android/systemui/screenshot/SaveImageInBackgroundTask.java
+index be396b26..2164e622 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/SaveImageInBackgroundTask.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/SaveImageInBackgroundTask.java
+@@ -288,8 +288,13 @@ class SaveImageInBackgroundTask extends AsyncTask<Void, Void, Void> {
+         // by setting the (otherwise unused) request code to the current user id.
+         int requestCode = context.getUserId();
+ 
++        // Remove the notification once a share target is chosen
++        PendingIntent chooserAction = PendingIntent.getBroadcast(context, requestCode,
++                new Intent(context, TargetChosenReceiver.class),
++                PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_ONE_SHOT
++                        | PendingIntent.FLAG_IMMUTABLE);
+         Intent sharingChooserIntent =
+-                Intent.createChooser(sharingIntent, null)
++                Intent.createChooser(sharingIntent, null, chooserAction.getIntentSender())
+                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)
+                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+ 
+@@ -349,6 +354,8 @@ class SaveImageInBackgroundTask extends AsyncTask<Void, Void, Void> {
+         PendingIntent editAction = PendingIntent.getBroadcastAsUser(context, requestCode,
+                 new Intent(context, ActionProxyReceiver.class)
+                         .putExtra(GlobalScreenshot.EXTRA_ACTION_INTENT, pendingIntent)
++                        .putExtra(GlobalScreenshot.EXTRA_CANCEL_NOTIFICATION,
++                                editIntent.getComponent() != null)
+                         .putExtra(GlobalScreenshot.EXTRA_ID, mScreenshotId)
+                         .putExtra(GlobalScreenshot.EXTRA_SMART_ACTIONS_ENABLED,
+                                 mSmartActionsEnabled)
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotService.java b/packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotService.java
+index a043f0f1..69b60711 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotService.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/TakeScreenshotService.java
+@@ -23,13 +23,10 @@ import static com.android.internal.util.ScreenshotHelper.SCREENSHOT_MSG_URI;
+ 
+ import android.app.Service;
+ import android.content.BroadcastReceiver;
+-import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.graphics.Bitmap;
+-import android.graphics.Insets;
+-import android.graphics.Rect;
+ import android.net.Uri;
+ import android.os.Handler;
+ import android.os.IBinder;
+@@ -61,7 +58,7 @@ public class TakeScreenshotService extends Service {
+         @Override
+         public void onReceive(Context context, Intent intent) {
+             if (ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction()) && mScreenshot != null) {
+-                mScreenshot.dismissScreenshot("close system dialogs", false);
++                mScreenshot.stopScreenshot();
+             }
+         }
+     };
+@@ -102,21 +99,19 @@ public class TakeScreenshotService extends Service {
+ 
+             switch (msg.what) {
+                 case WindowManager.TAKE_SCREENSHOT_FULLSCREEN:
+-                    mScreenshot.takeScreenshotFullscreen(uriConsumer, onComplete);
++                    mScreenshot.takeScreenshotFullscreen(uriConsumer, onComplete,
++                            screenshotRequest.getHasStatusBar(),
++                            screenshotRequest.getHasNavBar());
+                     break;
+                 case WindowManager.TAKE_SCREENSHOT_SELECTED_REGION:
+-                    mScreenshot.takeScreenshotPartial(uriConsumer, onComplete);
++                    mScreenshot.takeScreenshotPartial(uriConsumer, onComplete,
++                            screenshotRequest.getHasStatusBar(),
++                            screenshotRequest.getHasNavBar());
+                     break;
+                 case WindowManager.TAKE_SCREENSHOT_PROVIDED_IMAGE:
+                     Bitmap screenshot = BitmapUtil.bundleToHardwareBitmap(
+                             screenshotRequest.getBitmapBundle());
+-                    Rect screenBounds = screenshotRequest.getBoundsInScreen();
+-                    Insets insets = screenshotRequest.getInsets();
+-                    int taskId = screenshotRequest.getTaskId();
+-                    int userId = screenshotRequest.getUserId();
+-                    ComponentName topComponent = screenshotRequest.getTopComponent();
+-                    mScreenshot.handleImageAsScreenshot(screenshot, screenBounds, insets,
+-                            taskId, userId, topComponent, uriConsumer, onComplete);
++                    mScreenshot.handleImageAsScreenshot(screenshot, uriConsumer, onComplete);
+                     break;
+                 default:
+                     Log.d(TAG, "Invalid screenshot option: " + msg.what);
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/TargetChosenReceiver.java b/packages/SystemUI/src/com/android/systemui/screenshot/TargetChosenReceiver.java
+new file mode 100644
+index 00000000..b72ae08f
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/TargetChosenReceiver.java
+@@ -0,0 +1,32 @@
++/*
++ * Copyright (C) 2020 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.screenshot;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++
++/**
++ * Removes the notification for a screenshot after a share target is chosen.
++ */
++public class TargetChosenReceiver extends BroadcastReceiver {
++    @Override
++    public void onReceive(Context context, Intent intent) {
++        // Clear the notification only after the user has chosen a share action
++        ScreenshotNotificationsController.cancelScreenshotNotification(context);
++    }
++}

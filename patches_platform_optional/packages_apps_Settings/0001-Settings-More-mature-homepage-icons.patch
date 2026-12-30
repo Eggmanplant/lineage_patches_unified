@@ -1,0 +1,278 @@
+From 456b71317afb8b2d7294e69935b1d5c839052ca0 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:40:21 +0100
+Subject: [PATCH] Settings: More mature homepage icons
+
+Change-Id: I30e26436db12cb3f609a1d6d1e63e34e05831c6b
+---
+ res/drawable/ic_homepage_about.xml            |  2 +-
+ res/drawable/ic_homepage_accessibility.xml    |  2 +-
+ res/drawable/ic_homepage_accounts.xml         |  2 +-
+ res/drawable/ic_homepage_apps.xml             |  2 +-
+ res/drawable/ic_homepage_battery.xml          |  2 +-
+ res/drawable/ic_homepage_connected_device.xml |  2 +-
+ res/drawable/ic_homepage_display.xml          |  2 +-
+ res/drawable/ic_homepage_location.xml         |  2 +-
+ res/drawable/ic_homepage_network.xml          |  2 +-
+ res/drawable/ic_homepage_privacy.xml          |  2 +-
+ res/drawable/ic_homepage_security.xml         |  2 +-
+ res/drawable/ic_homepage_sound.xml            |  2 +-
+ res/drawable/ic_homepage_storage.xml          |  2 +-
+ res/drawable/ic_homepage_support.xml          |  2 +-
+ res/drawable/ic_homepage_system_dashboard.xml |  2 +-
+ res/drawable/ic_preference_location.xml       |  2 +-
+ res/values-night/colors.xml                   |  2 ++
+ res/values/colors.xml                         | 17 +----------------
+ 18 files changed, 19 insertions(+), 32 deletions(-)
+
+diff --git a/res/drawable/ic_homepage_about.xml b/res/drawable/ic_homepage_about.xml
+index ef2136e..56c6176 100644
+--- a/res/drawable/ic_homepage_about.xml
++++ b/res/drawable/ic_homepage_about.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_about_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_accessibility.xml b/res/drawable/ic_homepage_accessibility.xml
+index 85d4be3..647aa72 100644
+--- a/res/drawable/ic_homepage_accessibility.xml
++++ b/res/drawable/ic_homepage_accessibility.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_accessibility_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_accounts.xml b/res/drawable/ic_homepage_accounts.xml
+index 3f4f3ab..c0f6e19 100644
+--- a/res/drawable/ic_homepage_accounts.xml
++++ b/res/drawable/ic_homepage_accounts.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_accounts_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_apps.xml b/res/drawable/ic_homepage_apps.xml
+index 24a580c..1291f8f 100644
+--- a/res/drawable/ic_homepage_apps.xml
++++ b/res/drawable/ic_homepage_apps.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_app_and_notification_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_battery.xml b/res/drawable/ic_homepage_battery.xml
+index 0a1f77a..7308d58 100644
+--- a/res/drawable/ic_homepage_battery.xml
++++ b/res/drawable/ic_homepage_battery.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_battery_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_connected_device.xml b/res/drawable/ic_homepage_connected_device.xml
+index a648c44..09beb58 100644
+--- a/res/drawable/ic_homepage_connected_device.xml
++++ b/res/drawable/ic_homepage_connected_device.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_connected_device_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_display.xml b/res/drawable/ic_homepage_display.xml
+index 72db231..409f941 100644
+--- a/res/drawable/ic_homepage_display.xml
++++ b/res/drawable/ic_homepage_display.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_display_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_location.xml b/res/drawable/ic_homepage_location.xml
+index db6a791..a58f06b 100644
+--- a/res/drawable/ic_homepage_location.xml
++++ b/res/drawable/ic_homepage_location.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_location_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_network.xml b/res/drawable/ic_homepage_network.xml
+index 085a688..97df1be 100644
+--- a/res/drawable/ic_homepage_network.xml
++++ b/res/drawable/ic_homepage_network.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_network_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_privacy.xml b/res/drawable/ic_homepage_privacy.xml
+index ebf8beb..9d818e2 100644
+--- a/res/drawable/ic_homepage_privacy.xml
++++ b/res/drawable/ic_homepage_privacy.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_privacy_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_security.xml b/res/drawable/ic_homepage_security.xml
+index 8a0673c..22be2ec 100644
+--- a/res/drawable/ic_homepage_security.xml
++++ b/res/drawable/ic_homepage_security.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_security_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_sound.xml b/res/drawable/ic_homepage_sound.xml
+index a15f4c6..7d4dac5 100644
+--- a/res/drawable/ic_homepage_sound.xml
++++ b/res/drawable/ic_homepage_sound.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_sound_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_storage.xml b/res/drawable/ic_homepage_storage.xml
+index 11032fa..2b39540 100644
+--- a/res/drawable/ic_homepage_storage.xml
++++ b/res/drawable/ic_homepage_storage.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_storage_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_support.xml b/res/drawable/ic_homepage_support.xml
+index 2e35e4f..6a54669 100644
+--- a/res/drawable/ic_homepage_support.xml
++++ b/res/drawable/ic_homepage_support.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_support_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_homepage_system_dashboard.xml b/res/drawable/ic_homepage_system_dashboard.xml
+index add1212..c096962 100644
+--- a/res/drawable/ic_homepage_system_dashboard.xml
++++ b/res/drawable/ic_homepage_system_dashboard.xml
+@@ -21,7 +21,7 @@
+         <com.android.settingslib.widget.AdaptiveIconShapeDrawable
+             android:width="@dimen/dashboard_tile_image_size"
+             android:height="@dimen/dashboard_tile_image_size"
+-            android:color="@color/homepage_system_background" />
++            android:color="@color/homepage_icon_background" />
+     </item>
+ 
+     <item
+diff --git a/res/drawable/ic_preference_location.xml b/res/drawable/ic_preference_location.xml
+index e37d629..6fd19f1 100644
+--- a/res/drawable/ic_preference_location.xml
++++ b/res/drawable/ic_preference_location.xml
+@@ -20,7 +20,7 @@
+     <item>
+         <shape android:shape="oval">
+             <solid
+-                android:color="@color/homepage_location_background"/>
++                android:color="@color/homepage_icon_background"/>
+             <size
+                 android:width="@android:dimen/app_icon_size"
+                 android:height="@android:dimen/app_icon_size"/>
+diff --git a/res/values-night/colors.xml b/res/values-night/colors.xml
+index 354da77..4448e53 100644
+--- a/res/values-night/colors.xml
++++ b/res/values-night/colors.xml
+@@ -39,5 +39,7 @@
+     <color name="palette_list_color_blue">@color/palette_list_dark_mode_color_blue</color>
+     <color name="palette_list_color_purple">@color/palette_list_dark_mode_color_purple</color>
+     <color name="gestures_setting_background_color">@android:color/black</color>
++    <!-- Dashboard/homepage icon background color. -->
++    <color name="homepage_icon_background">@*android:color/accent_device_default_dark</color>
+ </resources>
+ 
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 4904160..0d8addc 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -82,22 +82,7 @@
+     <color name="fallback_tintColor">#89000000</color>
+ 
+     <!-- Dashboard/homepage icon background colors -->
+-    <color name="homepage_network_background">#2196F3</color>
+-    <color name="homepage_connected_device_background">#72B70F</color>
+-    <color name="homepage_app_and_notification_background">#FF7E0F</color>
+-    <color name="homepage_battery_background">#258982</color>
+-    <color name="homepage_display_background">#FFA727</color>
+-    <color name="homepage_sound_background">#01B1AF</color>
+-    <color name="homepage_storage_background">#C14CE6</color>
+-    <color name="homepage_security_background">#0F9D58</color>
+-    <color name="homepage_accounts_background">#F15B8D</color>
+-    <color name="homepage_accessibility_background">#5011C1</color>
+-    <color name="homepage_system_background">#9E9E9E</color>
+-    <color name="homepage_support_background">#26459C</color>
+-    <color name="homepage_generic_icon_background">#1A73E8</color>
+-    <color name="homepage_location_background">#2EC7DC</color>
+-    <color name="homepage_about_background">#6F86DA</color>
+-    <color name="homepage_privacy_background">#5E97F6</color>
++    <color name="homepage_icon_background">@*android:color/accent_device_default_light</color>
+ 
+     <color name="contextual_card_stroke_color">#1f000000</color>
+     <color name="contextual_card_dismissal_background">@*android:color/material_grey_100</color>
+-- 
+2.56.1
+

@@ -1,0 +1,429 @@
+From 1f5c5e4731b751eb859918538ffbb92c4e090c62 Mon Sep 17 00:00:00 2001
+From: Tony Wickham <twickham@google.com>
+Date: Fri, 11 Dec 2020 15:18:33 -0800
+Subject: [PATCH 1/2] Fix TaskViewTouchController crash in seascape
+
+Previously, we were using scroll direction POSITIVE as a catch all
+to mean "up" but in seascape, we actually want NEGATIVE. Added
+getUpDirection() to capture that. Tried to clarify the code a bit
+by putting all the methods used solely by TaskViewTouchController
+together with documentation. It's still pretty confusing and feels
+redundant, but couldn't think of an obvious way to simplify.
+
+Test: Swipe up and down on a task in all permutations of:
+- 3 button mode
+- Gesture navigation
+- Portrait
+- Landscape
+- Seascape
+- LTR
+- RTL
+- Home rotation allowed
+- Home rotation disallowed
+
+Fixes: 174009771
+Fixes: 173567204
+Change-Id: Id0f8d6f4365d888eb46182d8544d18206795dfb8
+(cherry picked from commit e3386502cf0c26ad20ca2029239abc4b02a57c8b)
+---
+ .../TaskViewTouchController.java              | 25 +++++++----
+ .../touch/LandscapePagedViewHandler.java      | 40 ++++++++++-------
+ .../touch/PagedOrientationHandler.java        | 13 ++++--
+ .../touch/PortraitPagedViewHandler.java       | 44 ++++++++++++-------
+ .../touch/SeascapePagedViewHandler.java       | 37 +++++++++++-----
+ .../touch/SingleAxisSwipeDetector.java        | 14 ++++--
+ 6 files changed, 115 insertions(+), 58 deletions(-)
+
+diff --git a/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java b/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
+index 2cfbc2bec..0c45beda1 100644
+--- a/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
++++ b/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
+@@ -18,8 +18,6 @@ package com.android.launcher3.uioverrides.touchcontrollers;
+ import static com.android.launcher3.AbstractFloatingView.TYPE_ACCESSIBLE;
+ import static com.android.launcher3.config.FeatureFlags.ENABLE_QUICKSTEP_LIVE_TILE;
+ import static com.android.launcher3.touch.SingleAxisSwipeDetector.DIRECTION_BOTH;
+-import static com.android.launcher3.touch.SingleAxisSwipeDetector.DIRECTION_NEGATIVE;
+-import static com.android.launcher3.touch.SingleAxisSwipeDetector.DIRECTION_POSITIVE;
+ 
+ import android.animation.Animator;
+ import android.animation.AnimatorListenerAdapter;
+@@ -64,6 +62,8 @@ public abstract class TaskViewTouchController<T extends BaseDraggingActivity>
+     private PendingAnimation mPendingAnimation;
+     private AnimatorPlaybackController mCurrentAnimation;
+     private boolean mCurrentAnimationIsGoingUp;
++    private boolean mAllowGoingUp;
++    private boolean mAllowGoingDown;
+ 
+     private boolean mNoIntercept;
+ 
+@@ -79,7 +79,7 @@ public abstract class TaskViewTouchController<T extends BaseDraggingActivity>
+         mRecentsView = activity.getOverviewPanel();
+         mIsRtl = Utilities.isRtl(activity.getResources());
+         SingleAxisSwipeDetector.Direction dir =
+-            mRecentsView.getPagedOrientationHandler().getOppositeSwipeDirection();
++                mRecentsView.getPagedOrientationHandler().getUpDownSwipeDirection();
+         mDetector = new SingleAxisSwipeDetector(activity, this, dir);
+     }
+ 
+@@ -153,15 +153,24 @@ public abstract class TaskViewTouchController<T extends BaseDraggingActivity>
+                             break;
+                         }
+                         mTaskBeingDragged = view;
++                        int upDirection = mRecentsView.getPagedOrientationHandler()
++                                .getUpDirection(mIsRtl);
+                         if (!SysUINavigationMode.getMode(mActivity).hasGestures) {
+                             // Don't allow swipe down to open if we don't support swipe up
+                             // to enter overview.
+-                            directionsToDetectScroll = DIRECTION_POSITIVE;
++                            directionsToDetectScroll = upDirection;
++                            mAllowGoingUp = true;
++                            mAllowGoingDown = false;
+                         } else {
+                             // The task can be dragged up to dismiss it,
+                             // and down to open if it's the current page.
+-                            directionsToDetectScroll = i == mRecentsView.getCurrentPage()
+-                                    ? DIRECTION_BOTH : DIRECTION_POSITIVE;
++                            mAllowGoingUp = true;
++                            if (i == mRecentsView.getCurrentPage()) {
++                                mAllowGoingDown = true;
++                                directionsToDetectScroll = DIRECTION_BOTH;
++                            } else {
++                                directionsToDetectScroll = upDirection;
++                            }
+                         }
+                         break;
+                     }
+@@ -194,9 +203,7 @@ public abstract class TaskViewTouchController<T extends BaseDraggingActivity>
+             // No need to init
+             return;
+         }
+-        int scrollDirections = mDetector.getScrollDirections();
+-        if (goingUp && ((scrollDirections & DIRECTION_POSITIVE) == 0)
+-                || !goingUp && ((scrollDirections & DIRECTION_NEGATIVE) == 0)) {
++        if ((goingUp && !mAllowGoingUp) || (!goingUp && !mAllowGoingDown)) {
+             // Trying to re-init in an unsupported direction.
+             return;
+         }
+diff --git a/src/com/android/launcher3/touch/LandscapePagedViewHandler.java b/src/com/android/launcher3/touch/LandscapePagedViewHandler.java
+index bfa24ebf3..21a0cc10a 100644
+--- a/src/com/android/launcher3/touch/LandscapePagedViewHandler.java
++++ b/src/com/android/launcher3/touch/LandscapePagedViewHandler.java
+@@ -74,11 +74,6 @@ public class LandscapePagedViewHandler implements PagedOrientationHandler {
+         out.screenCenter = insets.top + view.getPaddingTop() + out.scroll + out.halfPageSize;
+     }
+ 
+-    @Override
+-    public boolean isGoingUp(float displacement, boolean isRtl) {
+-        return isRtl ? displacement < 0 : displacement > 0;
+-    }
+-
+     @Override
+     public boolean isLayoutNaturalToLauncher() {
+         return false;
+@@ -213,11 +208,6 @@ public class LandscapePagedViewHandler implements PagedOrientationHandler {
+         return view.getHeight() - view.getPaddingBottom() - insets.bottom;
+     }
+ 
+-    @Override
+-    public SingleAxisSwipeDetector.Direction getOppositeSwipeDirection() {
+-        return HORIZONTAL;
+-    }
+-
+     @Override
+     public int getPrimaryTranslationDirectionFactor() {
+         return -1;
+@@ -227,11 +217,6 @@ public class LandscapePagedViewHandler implements PagedOrientationHandler {
+         return 1;
+     }
+ 
+-    @Override
+-    public int getTaskDragDisplacementFactor(boolean isRtl) {
+-        return isRtl ? 1 : -1;
+-    }
+-
+     @Override
+     public float getTaskMenuX(float x, View thumbnailView) {
+         return thumbnailView.getMeasuredWidth() + x;
+@@ -260,6 +245,31 @@ public class LandscapePagedViewHandler implements PagedOrientationHandler {
+         lp.weight = 1;
+     }
+ 
++    /* ---------- The following are only used by TaskViewTouchHandler. ---------- */
++
++    @Override
++    public SingleAxisSwipeDetector.Direction getUpDownSwipeDirection() {
++        return HORIZONTAL;
++    }
++
++    @Override
++    public int getUpDirection(boolean isRtl) {
++        return isRtl ? SingleAxisSwipeDetector.DIRECTION_NEGATIVE
++                : SingleAxisSwipeDetector.DIRECTION_POSITIVE;
++    }
++
++    @Override
++    public boolean isGoingUp(float displacement, boolean isRtl) {
++        return isRtl ? displacement < 0 : displacement > 0;
++    }
++
++    @Override
++    public int getTaskDragDisplacementFactor(boolean isRtl) {
++        return isRtl ? 1 : -1;
++    }
++
++    /* -------------------- */
++
+     @Override
+     public ChildBounds getChildBounds(View child, int childStart, int pageCenter,
+         boolean layoutChild) {
+diff --git a/src/com/android/launcher3/touch/PagedOrientationHandler.java b/src/com/android/launcher3/touch/PagedOrientationHandler.java
+index e7d2ad5c3..447723deb 100644
+--- a/src/com/android/launcher3/touch/PagedOrientationHandler.java
++++ b/src/com/android/launcher3/touch/PagedOrientationHandler.java
+@@ -74,10 +74,8 @@ public interface PagedOrientationHandler {
+     int getCenterForPage(View view, Rect insets);
+     int getScrollOffsetStart(View view, Rect insets);
+     int getScrollOffsetEnd(View view, Rect insets);
+-    SingleAxisSwipeDetector.Direction getOppositeSwipeDirection();
+     int getPrimaryTranslationDirectionFactor();
+     int getSecondaryTranslationDirectionFactor();
+-    int getTaskDragDisplacementFactor(boolean isRtl);
+     ChildBounds getChildBounds(View child, int childStart, int pageCenter, boolean layoutChild);
+     void setMaxScroll(AccessibilityEvent event, int maxScroll);
+     boolean getRecentsRtlSetting(Resources resources);
+@@ -91,7 +89,6 @@ public interface PagedOrientationHandler {
+     void delegateScrollBy(PagedView pagedView, int unboundedScroll, int x, int y);
+     void scrollerStartScroll(OverScroller scroller, int newPosition);
+     void getCurveProperties(PagedView view, Rect insets, CurveProperties out);
+-    boolean isGoingUp(float displacement, boolean isRtl);
+     boolean isLayoutNaturalToLauncher();
+     float getTaskMenuX(float x, View thumbnailView);
+     float getTaskMenuY(float y, View thumbnailView);
+@@ -100,6 +97,16 @@ public interface PagedOrientationHandler {
+     void setLayoutParamsForTaskMenuOptionItem(LinearLayout.LayoutParams lp);
+     int getDistanceToBottomOfRect(DeviceProfile dp, Rect rect);
+ 
++    // The following are only used by TaskViewTouchHandler.
++    /** @return Either VERTICAL or HORIZONTAL. */
++    SingleAxisSwipeDetector.Direction getUpDownSwipeDirection();
++    /** @return Given {@link #getUpDownSwipeDirection()}, whether POSITIVE or NEGATIVE is up. */
++    int getUpDirection(boolean isRtl);
++    /** @return Whether the displacement is going towards the top of the screen. */
++    boolean isGoingUp(float displacement, boolean isRtl);
++    /** @return Either 1 or -1, a factor to multiply by so the animation goes the correct way. */
++    int getTaskDragDisplacementFactor(boolean isRtl);
++
+     /**
+      * Maps the velocity from the coordinate plane of the foreground app to that
+      * of Launcher's (which now will always be portrait)
+diff --git a/src/com/android/launcher3/touch/PortraitPagedViewHandler.java b/src/com/android/launcher3/touch/PortraitPagedViewHandler.java
+index e5a89679e..c57944659 100644
+--- a/src/com/android/launcher3/touch/PortraitPagedViewHandler.java
++++ b/src/com/android/launcher3/touch/PortraitPagedViewHandler.java
+@@ -72,12 +72,6 @@ public class PortraitPagedViewHandler implements PagedOrientationHandler {
+         out.screenCenter = insets.left + view.getPaddingLeft() + out.scroll + out.halfPageSize;
+     }
+ 
+-    @Override
+-    public boolean isGoingUp(float displacement, boolean isRtl) {
+-        // Ignore rtl since it only affects X value displacement, Y displacement doesn't change
+-        return displacement < 0;
+-    }
+-
+     @Override
+     public boolean isLayoutNaturalToLauncher() {
+         return true;
+@@ -210,11 +204,6 @@ public class PortraitPagedViewHandler implements PagedOrientationHandler {
+         return view.getWidth() - view.getPaddingRight() - insets.right;
+     }
+ 
+-    @Override
+-    public SingleAxisSwipeDetector.Direction getOppositeSwipeDirection() {
+-        return VERTICAL;
+-    }
+-
+     @Override
+     public int getPrimaryTranslationDirectionFactor() {
+         return 1;
+@@ -224,12 +213,6 @@ public class PortraitPagedViewHandler implements PagedOrientationHandler {
+         return -1;
+     }
+ 
+-    @Override
+-    public int getTaskDragDisplacementFactor(boolean isRtl) {
+-        // Ignore rtl since it only affects X value displacement, Y displacement doesn't change
+-        return 1;
+-    }
+-
+     @Override
+     public float getTaskMenuX(float x, View thumbnailView) {
+         return x;
+@@ -256,6 +239,33 @@ public class PortraitPagedViewHandler implements PagedOrientationHandler {
+         // no-op, defaults are fine
+     }
+ 
++    /* ---------- The following are only used by TaskViewTouchHandler. ---------- */
++
++    @Override
++    public SingleAxisSwipeDetector.Direction getUpDownSwipeDirection() {
++        return VERTICAL;
++    }
++
++    @Override
++    public int getUpDirection(boolean isRtl) {
++        // Ignore rtl since it only affects X value displacement, Y displacement doesn't change
++        return SingleAxisSwipeDetector.DIRECTION_POSITIVE;
++    }
++
++    @Override
++    public boolean isGoingUp(float displacement, boolean isRtl) {
++        // Ignore rtl since it only affects X value displacement, Y displacement doesn't change
++        return displacement < 0;
++    }
++
++    @Override
++    public int getTaskDragDisplacementFactor(boolean isRtl) {
++        // Ignore rtl since it only affects X value displacement, Y displacement doesn't change
++        return 1;
++    }
++
++    /* -------------------- */
++
+     @Override
+     public ChildBounds getChildBounds(View child, int childStart, int pageCenter,
+         boolean layoutChild) {
+diff --git a/src/com/android/launcher3/touch/SeascapePagedViewHandler.java b/src/com/android/launcher3/touch/SeascapePagedViewHandler.java
+index 7153452f2..54be175e0 100644
+--- a/src/com/android/launcher3/touch/SeascapePagedViewHandler.java
++++ b/src/com/android/launcher3/touch/SeascapePagedViewHandler.java
+@@ -16,6 +16,8 @@
+ 
+ package com.android.launcher3.touch;
+ 
++import static com.android.launcher3.touch.SingleAxisSwipeDetector.HORIZONTAL;
++
+ import android.content.res.Resources;
+ import android.graphics.PointF;
+ import android.graphics.Rect;
+@@ -32,11 +34,6 @@ public class SeascapePagedViewHandler extends LandscapePagedViewHandler {
+         return -1;
+     }
+ 
+-    @Override
+-    public int getTaskDragDisplacementFactor(boolean isRtl) {
+-        return isRtl ? -1 : 1;
+-    }
+-
+     @Override
+     public boolean getRecentsRtlSetting(Resources resources) {
+         return Utilities.isRtl(resources);
+@@ -52,11 +49,6 @@ public class SeascapePagedViewHandler extends LandscapePagedViewHandler {
+         return Surface.ROTATION_270;
+     }
+ 
+-    @Override
+-    public boolean isGoingUp(float displacement, boolean isRtl) {
+-        return isRtl ? displacement > 0 : displacement < 0;
+-    }
+-
+     @Override
+     public void adjustFloatingIconStartVelocity(PointF velocity) {
+         float oldX = velocity.x;
+@@ -84,4 +76,29 @@ public class SeascapePagedViewHandler extends LandscapePagedViewHandler {
+     public int getDistanceToBottomOfRect(DeviceProfile dp, Rect rect) {
+         return dp.widthPx - rect.right;
+     }
++
++    /* ---------- The following are only used by TaskViewTouchHandler. ---------- */
++
++    @Override
++    public SingleAxisSwipeDetector.Direction getUpDownSwipeDirection() {
++        return HORIZONTAL;
++    }
++
++    @Override
++    public int getUpDirection(boolean isRtl) {
++        return isRtl ? SingleAxisSwipeDetector.DIRECTION_POSITIVE
++                : SingleAxisSwipeDetector.DIRECTION_NEGATIVE;
++    }
++
++    @Override
++    public boolean isGoingUp(float displacement, boolean isRtl) {
++        return isRtl ? displacement > 0 : displacement < 0;
++    }
++
++    @Override
++    public int getTaskDragDisplacementFactor(boolean isRtl) {
++        return isRtl ? -1 : 1;
++    }
++
++    /* -------------------- */
+ }
+diff --git a/src/com/android/launcher3/touch/SingleAxisSwipeDetector.java b/src/com/android/launcher3/touch/SingleAxisSwipeDetector.java
+index 875eefbc5..ddb4b0f6e 100644
+--- a/src/com/android/launcher3/touch/SingleAxisSwipeDetector.java
++++ b/src/com/android/launcher3/touch/SingleAxisSwipeDetector.java
+@@ -60,6 +60,11 @@ public class SingleAxisSwipeDetector extends BaseSwipeDetector {
+             return direction.x;
+         }
+ 
++        @NonNull
++        @Override
++        public String toString() {
++            return "VERTICAL";
++        }
+     };
+ 
+     public static final Direction HORIZONTAL = new Direction() {
+@@ -86,6 +91,11 @@ public class SingleAxisSwipeDetector extends BaseSwipeDetector {
+             return direction.y;
+         }
+ 
++        @NonNull
++        @Override
++        public String toString() {
++            return "HORIZONTAL";
++        }
+     };
+ 
+     private final Direction mDir;
+@@ -117,10 +127,6 @@ public class SingleAxisSwipeDetector extends BaseSwipeDetector {
+         mIgnoreSlopWhenSettling = ignoreSlop;
+     }
+ 
+-    public int getScrollDirections() {
+-        return mScrollDirections;
+-    }
+-
+     /**
+      * Returns if the start drag was towards the positive direction or negative.
+      *
+
+From 7131a47bd723bd999b8b871d11d2b2a943adcc70 Mon Sep 17 00:00:00 2001
+From: Tony Wickham <twickham@google.com>
+Date: Wed, 5 May 2021 16:55:07 -0700
+Subject: [PATCH 2/2] Explicitly set mAllowGoingDown = false when only up is
+ allowed
+
+Test: swipe up and down on a task, then scroll to clear all and
+try it again; should go up but not down in the second case
+Fixes: 187349538
+
+Change-Id: I0879bafb3b5bb3c5ced8a502c98bfba7a3ce8a51
+(cherry picked from commit 4f78df9300d626cced11b8308f71eec8f79c61c0)
+---
+ .../uioverrides/touchcontrollers/TaskViewTouchController.java    | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java b/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
+index 0c45beda1..9bfffb0b0 100644
+--- a/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
++++ b/quickstep/recents_ui_overrides/src/com/android/launcher3/uioverrides/touchcontrollers/TaskViewTouchController.java
+@@ -169,6 +169,7 @@ public abstract class TaskViewTouchController<T extends BaseDraggingActivity>
+                                 mAllowGoingDown = true;
+                                 directionsToDetectScroll = DIRECTION_BOTH;
+                             } else {
++                                mAllowGoingDown = false;
+                                 directionsToDetectScroll = upDirection;
+                             }
+                         }

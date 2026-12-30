@@ -1,0 +1,32 @@
+From 44e858e276a931d3fa48f6e1129ebf5f2ed4dcf6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 14:05:37 +0100
+Subject: [PATCH] prebuilt: Restore fonts_customization.xml module
+
+Commit a7cb9446 ("Move APNs data to vendor/apn") deleted the whole
+prebuilt/common/Android.mk, which also defined this module.
+common_full.mk still lists it in PRODUCT_PACKAGES, but without a
+definition it is silently left out of the build.
+
+Bring back the original definition, which installs the file to
+product/etc.
+---
+ prebuilt/common/Android.mk | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+ create mode 100644 prebuilt/common/Android.mk
+
+diff --git a/prebuilt/common/Android.mk b/prebuilt/common/Android.mk
+new file mode 100644
+index 00000000..f9b1ba0b
+--- /dev/null
++++ b/prebuilt/common/Android.mk
+@@ -0,0 +1,9 @@
++LOCAL_PATH := $(call my-dir)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := fonts_customization.xml
++LOCAL_SRC_FILES := etc/fonts_customization.xml
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := ETC
++LOCAL_PRODUCT_MODULE := true
++include $(BUILD_PREBUILT)

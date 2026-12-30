@@ -1,0 +1,35 @@
+From 8b0a039e0e4e468c1e620aacbce877d9eb869038 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:11:51 +0100
+Subject: [PATCH] Trebuchet: Restore old appdrawer background color
+
+Change-Id: I090c54c32100ab4ff66e17c43caafee4255a6b49
+---
+ res/values/styles.xml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index d1bb87a..16a129e 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -31,7 +31,7 @@
+ 
+     <style name="LauncherTheme" parent="@style/BaseLauncherTheme">
+         <item name="android:textColorSecondary">#DE000000</item>
+-        <item name="allAppsScrimColor">#FFFFFFFF</item>
++        <item name="allAppsScrimColor">#EAFFFFFF</item>
+         <item name="allAppsInterimScrimAlpha">46</item>
+         <item name="allAppsNavBarScrimColor">#66FFFFFF</item>
+         <item name="allAppsTheme">@style/AllAppsTheme</item>
+@@ -94,7 +94,7 @@
+         <item name="android:textColorHint">#A0FFFFFF</item>
+         <item name="android:colorControlHighlight">#A0FFFFFF</item>
+         <item name="android:colorPrimary">#FF212121</item>
+-        <item name="allAppsScrimColor">#FF000000</item>
++        <item name="allAppsScrimColor">#EA212121</item>
+         <item name="allAppsInterimScrimAlpha">102</item>
+         <item name="allAppsNavBarScrimColor">#80000000</item>
+         <item name="allAppsTheme">@style/AllAppsTheme.Dark</item>
+-- 
+2.56.1
+

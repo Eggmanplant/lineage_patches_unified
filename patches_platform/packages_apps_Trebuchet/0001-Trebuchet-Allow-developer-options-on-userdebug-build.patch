@@ -1,0 +1,26 @@
+From 5ef22cac2d2bcd7a932f4486af022b83a650e841 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:54:20 +0100
+Subject: [PATCH] Trebuchet: Allow developer options on userdebug builds
+
+Change-Id: I730358121f3d57eee1934c6dc6b0bf17e8cc9109
+---
+ src/com/android/launcher3/Utilities.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/Utilities.java b/src/com/android/launcher3/Utilities.java
+index b32b396..2f2035f 100644
+--- a/src/com/android/launcher3/Utilities.java
++++ b/src/com/android/launcher3/Utilities.java
+@@ -129,7 +129,7 @@ public final class Utilities {
+      * add extra logging and not for changing the app behavior.
+      */
+     public static final boolean IS_DEBUG_DEVICE =
+-            Build.TYPE.toLowerCase(Locale.ROOT).equals("eng");
++            !Build.TYPE.toLowerCase(Locale.ROOT).equals("user");
+ 
+     public static boolean isDevelopersOptionsEnabled(Context context) {
+         return Settings.Global.getInt(context.getApplicationContext().getContentResolver(),
+-- 
+2.56.1
+

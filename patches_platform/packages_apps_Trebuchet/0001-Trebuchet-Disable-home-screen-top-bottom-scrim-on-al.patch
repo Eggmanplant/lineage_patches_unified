@@ -1,0 +1,27 @@
+From 46b54ad81cd23044ff2f763542ad335db6f80928 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:29:48 +0100
+Subject: [PATCH] Trebuchet: Disable home screen top/bottom scrim on all
+ wallpapers
+
+Change-Id: I0f4715b6be7e3bb126657aec0bb03f34b75cf09a
+---
+ res/values/styles.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 25f21f3..d1bb87a 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -44,7 +44,7 @@
+         <item name="workspaceShadowColor">#B0000000</item>
+         <item name="workspaceAmbientShadowColor">#33000000</item>
+         <item name="workspaceKeyShadowColor">#44000000</item>
+-        <item name="workspaceStatusBarScrim">@drawable/workspace_bg</item>
++        <item name="workspaceStatusBarScrim">@null</item>
+         <item name="widgetsTheme">@style/WidgetContainerTheme</item>
+         <item name="folderDotColor">?android:attr/colorPrimary</item>
+         <item name="folderFillColor">#CDFFFFFF</item>
+-- 
+2.56.1
+
