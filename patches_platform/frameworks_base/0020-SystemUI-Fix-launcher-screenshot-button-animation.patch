@@ -1,0 +1,111 @@
+From 7a75432679c2c640c8cbbd347efa5665139b463e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 19:22:38 +0100
+Subject: [PATCH] SystemUI: Fix screenshot animation for images from the
+ launcher
+
+The Android 10 animation fades the image in before the flash and makes
+it jump in size at the peak of the flash. This isn't visible if the
+image looks the same as the screen behind it.
+
+Images taken with the button in the recents view are different from
+what is on the screen, so the animation seemed to start twice. Only
+show them once the flash covers the screen, and shrink them from there
+without a jump.
+---
+ .../systemui/screenshot/GlobalScreenshot.java | 30 ++++++++++++++-----
+ 1 file changed, 22 insertions(+), 8 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java b/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
+index c1a05424..154e7011 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/GlobalScreenshot.java
+@@ -312,7 +312,7 @@ public class GlobalScreenshot {
+         mDisplay.getRealMetrics(mDisplayMetrics);
+         // The image doesn't necessarily fill the screen, so just fade it away in place
+         saveScreenshot(screenshot, finisher, onComplete, false /* statusBarVisible */,
+-                false /* navBarVisible */);
++                false /* navBarVisible */, false /* matchesScreen */);
+     }
+ 
+     void hideScreenshotSelector() {
+@@ -455,11 +455,14 @@ public class GlobalScreenshot {
+         int width = crop.width();
+         int height = crop.height();
+         saveScreenshot(SurfaceControl.screenshot(crop, width, height, rot), finisher, onComplete,
+-                statusBarVisible, navBarVisible);
++                statusBarVisible, navBarVisible, true /* matchesScreen */);
+     }
+ 
++    /**
++     * @param matchesScreen whether the image shows what is currently on the screen
++     */
+     private void saveScreenshot(Bitmap screenshot, Consumer<Uri> finisher, Runnable onComplete,
+-            boolean statusBarVisible, boolean navBarVisible) {
++            boolean statusBarVisible, boolean navBarVisible, boolean matchesScreen) {
+         if (screenshot == null) {
+             mNotificationsController.notifyScreenshotError(
+                     R.string.screenshot_failed_to_capture_text);
+@@ -481,7 +484,7 @@ public class GlobalScreenshot {
+ 
+         // Start the post-screenshot animation
+         startAnimation(screenshot, finisher, onComplete, mDisplayMetrics.widthPixels,
+-                mDisplayMetrics.heightPixels, statusBarVisible, navBarVisible,
++                mDisplayMetrics.heightPixels, statusBarVisible, navBarVisible, matchesScreen,
+                 getForegroundAppLabel());
+     }
+ 
+@@ -586,7 +589,8 @@ public class GlobalScreenshot {
+      * Starts the animation after taking the screenshot
+      */
+     private void startAnimation(Bitmap screenshot, Consumer<Uri> finisher, Runnable onComplete,
+-            int w, int h, boolean statusBarVisible, boolean navBarVisible, String appLabel) {
++            int w, int h, boolean statusBarVisible, boolean navBarVisible, boolean matchesScreen,
++            String appLabel) {
+         // If power save is on, show a toast so there is some visual indication that a screenshot
+         // has been taken.
+         PowerManager powerManager = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
+@@ -601,7 +605,7 @@ public class GlobalScreenshot {
+ 
+         // Setup the animation with the screenshot just taken
+         mScreenshotAnimation = new AnimatorSet();
+-        mScreenshotAnimation.playSequentially(createScreenshotDropInAnimation(),
++        mScreenshotAnimation.playSequentially(createScreenshotDropInAnimation(matchesScreen),
+                 createScreenshotDropOutAnimation(w, h, statusBarVisible, navBarVisible));
+         mScreenshotAnimation.addListener(new AnimatorListenerAdapter() {
+             @Override
+@@ -626,7 +630,7 @@ public class GlobalScreenshot {
+         });
+     }
+ 
+-    private ValueAnimator createScreenshotDropInAnimation() {
++    private ValueAnimator createScreenshotDropInAnimation(boolean matchesScreen) {
+         final float flashPeakDurationPct = ((float) (SCREENSHOT_FLASH_TO_PEAK_DURATION)
+                 / SCREENSHOT_DROP_IN_DURATION);
+         final float flashDurationPct = 2f * flashPeakDurationPct;
+@@ -642,6 +646,10 @@ public class GlobalScreenshot {
+             if (x < flashPeakDurationPct) {
+                 return 0;
+             }
++            if (!matchesScreen) {
++                // Start from the initial size, any jump would be visible
++                return (x - flashPeakDurationPct) / (1f - flashPeakDurationPct);
++            }
+             return (x - flashDurationPct) / (1f - flashDurationPct);
+         };
+ 
+@@ -679,7 +687,13 @@ public class GlobalScreenshot {
+                     - scaleInterpolator.getInterpolation(t)
+                     * (SCREENSHOT_SCALE - SCREENSHOT_DROP_IN_MIN_SCALE);
+             mBackgroundView.setAlpha(scaleInterpolator.getInterpolation(t) * BACKGROUND_ALPHA);
+-            mScreenshotView.setAlpha(t);
++            if (matchesScreen) {
++                mScreenshotView.setAlpha(t);
++            } else {
++                // The image differs from what is behind it, so it would already be noticeable
++                // while fading in. Only show it once the flash covers the whole screen.
++                mScreenshotView.setAlpha(t < flashPeakDurationPct ? 0f : 1f);
++            }
+             mScreenshotView.setScaleX(scaleT);
+             mScreenshotView.setScaleY(scaleT);
+             mScreenshotFlash.setAlpha(flashAlphaInterpolator.getInterpolation(t));
