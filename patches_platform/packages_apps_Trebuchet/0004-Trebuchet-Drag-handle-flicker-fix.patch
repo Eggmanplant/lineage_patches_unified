@@ -1,0 +1,29 @@
+From 845028b4215b9916bd03bdb709b141ce86aecffc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 11:52:43 +0100
+Subject: [PATCH] Launcher3: Fix drag handle flicker when going to overview
+
+The transition from home to overview fades the drag handle out with
+OVERSHOOT_1_2, so its alpha briefly drops below 0. Paint doesn't clamp
+the value, which makes the handle and its shadow show up again at almost
+full opacity until the animation settles.
+
+Limit the alpha to the valid range.
+---
+ src/com/android/launcher3/views/ScrimView.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/android/launcher3/views/ScrimView.java b/src/com/android/launcher3/views/ScrimView.java
+index 22faf97cc..5176d4db1 100644
+--- a/src/com/android/launcher3/views/ScrimView.java
++++ b/src/com/android/launcher3/views/ScrimView.java
+@@ -267,6 +267,9 @@ public class ScrimView<T extends Launcher> extends View implements Insettable, O
+     }
+ 
+     private void setDragHandleAlpha(int alpha) {
++        // Overshooting interpolators can leave the valid range, and the paint doesn't clamp it.
++        // A slightly negative alpha would be drawn as (almost) fully opaque.
++        alpha = Utilities.boundToRange(alpha, 0, 255);
+         if (alpha != mDragHandleAlpha) {
+             mDragHandleAlpha = alpha;
+             if (mDragHandle != null) {

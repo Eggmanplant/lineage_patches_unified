@@ -1,0 +1,39 @@
+From cbbf119f8b400cd408222dc062fc1e0d8afccc43 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:56:41 +0100
+Subject: [PATCH] Trebuchet: Always show drag handle
+
+Change-Id: Ic3c0f70b1ca54231010d060963adb938e3796259
+---
+ res/drawable/bg_all_apps_searchbox.xml         | 2 +-
+ src/com/android/launcher3/views/ScrimView.java | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/res/drawable/bg_all_apps_searchbox.xml b/res/drawable/bg_all_apps_searchbox.xml
+index c324927..d884fc0 100644
+--- a/res/drawable/bg_all_apps_searchbox.xml
++++ b/res/drawable/bg_all_apps_searchbox.xml
+@@ -15,5 +15,5 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+     <solid android:color="?attr/popupColorPrimary" />
+-    <corners android:radius="2dp" />
++    <corners android:radius="24dp" />
+ </shape>
+\ No newline at end of file
+diff --git a/src/com/android/launcher3/views/ScrimView.java b/src/com/android/launcher3/views/ScrimView.java
+index 22faf97..0639cd0 100644
+--- a/src/com/android/launcher3/views/ScrimView.java
++++ b/src/com/android/launcher3/views/ScrimView.java
+@@ -433,7 +433,7 @@ public class ScrimView<T extends Launcher> extends View implements Insettable, O
+     }
+ 
+     protected boolean shouldDragHandleBeVisible() {
+-        return mLauncher.getDeviceProfile().isVerticalBarLayout() || mAM.isEnabled();
++        return true;
+     }
+ 
+     @Override
+-- 
+2.56.1
+
