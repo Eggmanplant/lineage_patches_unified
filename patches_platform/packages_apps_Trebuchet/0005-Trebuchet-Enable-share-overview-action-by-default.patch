@@ -1,0 +1,26 @@
+From f81d44a26dd0f0c846b5948e5aadf4cbb7c0fb54 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:13:35 +0100
+Subject: [PATCH] Trebuchet: Enable share overview action by default
+
+Change-Id: Ibdba0d3e54985e285c8a338aef3a8af4f74aaa19
+---
+ src/com/android/launcher3/config/FeatureFlags.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/config/FeatureFlags.java b/src/com/android/launcher3/config/FeatureFlags.java
+index 510edeb..d31723b 100644
+--- a/src/com/android/launcher3/config/FeatureFlags.java
++++ b/src/com/android/launcher3/config/FeatureFlags.java
+@@ -147,7 +147,7 @@ public final class FeatureFlags {
+             "ENABLE_OVERVIEW_SELECTIONS", true, "Show Select Mode button in Overview Actions");
+ 
+     public static final BooleanFlag ENABLE_OVERVIEW_SHARE = getDebugFlag(
+-            "ENABLE_OVERVIEW_SHARE", false, "Show Share button in Overview Actions");
++            "ENABLE_OVERVIEW_SHARE", true, "Show Share button in Overview Actions");
+ 
+     public static final BooleanFlag ENABLE_DATABASE_RESTORE = getDebugFlag(
+             "ENABLE_DATABASE_RESTORE", true,
+-- 
+2.56.1
+

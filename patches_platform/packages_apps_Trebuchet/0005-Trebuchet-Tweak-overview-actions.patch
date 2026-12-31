@@ -1,0 +1,93 @@
+From 19524bcb35f17575489dd804caf79b9b68d6ae5b Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:12:19 +0100
+Subject: [PATCH] Trebuchet: Tweak overview actions
+
+Change-Id: Ic169b9c9375699e8105009b7c0e591dae496c7df
+---
+ .../res/layout/overview_actions_container.xml | 29 ++++++++++---------
+ quickstep/res/values/styles.xml               |  1 -
+ 2 files changed, 16 insertions(+), 14 deletions(-)
+
+diff --git a/quickstep/res/layout/overview_actions_container.xml b/quickstep/res/layout/overview_actions_container.xml
+index 302cabf..a5ebcc6 100644
+--- a/quickstep/res/layout/overview_actions_container.xml
++++ b/quickstep/res/layout/overview_actions_container.xml
+@@ -36,8 +36,9 @@
+             style="@style/OverviewActionButton"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
++            android:minWidth="0dp"
+             android:drawableStart="@drawable/ic_screenshot"
+-            android:text="@string/action_screenshot"
++            android:contentDescription="@string/action_screenshot"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor" />
+ 
+         <Space
+@@ -46,36 +47,38 @@
+             android:layout_weight="1" />
+ 
+         <Button
++            android:id="@+id/action_share"
+             style="@style/OverviewActionButton"
+-            android:id="@+id/clear_all"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:text="@string/recents_clear_all"
++            android:minWidth="0dp"
++            android:drawableStart="@drawable/ic_share"
++            android:contentDescription="@string/action_share"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor"
+-            android:drawableStart="@drawable/ic_clear_all_recents"
+-            />
++            android:visibility="gone" />
+ 
+         <Space
++            android:id="@+id/share_space"
+             android:layout_width="0dp"
+             android:layout_height="1dp"
+-            android:layout_weight="1" />
++            android:layout_weight="1"
++            android:visibility="gone" />
+ 
+         <Button
+-            android:id="@+id/action_share"
+             style="@style/OverviewActionButton"
++            android:id="@+id/clear_all"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:drawableStart="@drawable/ic_share"
+-            android:text="@string/action_share"
++            android:minWidth="0dp"
++            android:contentDescription="@string/recents_clear_all"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor"
+-            android:visibility="gone" />
++            android:drawableStart="@drawable/ic_clear_all_recents"
++            />
+ 
+         <Space
+-            android:id="@+id/share_space"
+             android:layout_width="0dp"
+             android:layout_height="1dp"
+-            android:layout_weight="1"
+-            android:visibility="gone" />
++            android:layout_weight="1" />
+     </LinearLayout>
+ 
+ </com.android.quickstep.views.OverviewActionsView>
+diff --git a/quickstep/res/values/styles.xml b/quickstep/res/values/styles.xml
+index 8d054b4..aba004d 100644
+--- a/quickstep/res/values/styles.xml
++++ b/quickstep/res/values/styles.xml
+@@ -82,7 +82,6 @@
+         <item name="android:textColor">@color/overview_button</item>
+         <item name="android:drawableTint">@color/overview_button</item>
+         <item name="android:tint">?attr/workspaceTextColor</item>
+-        <item name="android:drawablePadding">8dp</item>
+         <item name="android:textAllCaps">false</item>
+     </style>
+ </resources>
+\ No newline at end of file
+-- 
+2.56.1
+
