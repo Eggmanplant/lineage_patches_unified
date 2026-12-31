@@ -1,0 +1,75 @@
+From 482e4f82955aea9bf32c90272da4530759247979 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:53:50 +0100
+Subject: [PATCH] Trebuchet: Make the screenshot overview action big again
+
+Change-Id: Icaa3a5570906a34c42d218cb026c8c697d2283a5
+---
+ quickstep/res/layout/overview_actions_container.xml |  9 +++------
+ quickstep/res/values/styles.xml                     | 10 +++++++++-
+ 2 files changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/quickstep/res/layout/overview_actions_container.xml b/quickstep/res/layout/overview_actions_container.xml
+index a5ebcc6..4e67662 100644
+--- a/quickstep/res/layout/overview_actions_container.xml
++++ b/quickstep/res/layout/overview_actions_container.xml
+@@ -36,9 +36,8 @@
+             style="@style/OverviewActionButton"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:minWidth="0dp"
+             android:drawableStart="@drawable/ic_screenshot"
+-            android:contentDescription="@string/action_screenshot"
++            android:text="@string/action_screenshot"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor" />
+ 
+         <Space
+@@ -48,10 +47,9 @@
+ 
+         <Button
+             android:id="@+id/action_share"
+-            style="@style/OverviewActionButton"
++            style="@style/OverviewActionButtonMini"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:minWidth="0dp"
+             android:drawableStart="@drawable/ic_share"
+             android:contentDescription="@string/action_share"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor"
+@@ -65,11 +63,10 @@
+             android:visibility="gone" />
+ 
+         <Button
+-            style="@style/OverviewActionButton"
++            style="@style/OverviewActionButtonMini"
+             android:id="@+id/clear_all"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:minWidth="0dp"
+             android:contentDescription="@string/recents_clear_all"
+             android:theme="@style/ThemeControlHighlightWorkspaceColor"
+             android:drawableStart="@drawable/ic_clear_all_recents"
+diff --git a/quickstep/res/values/styles.xml b/quickstep/res/values/styles.xml
+index aba004d..d33be30 100644
+--- a/quickstep/res/values/styles.xml
++++ b/quickstep/res/values/styles.xml
+@@ -82,6 +82,14 @@
+         <item name="android:textColor">@color/overview_button</item>
+         <item name="android:drawableTint">@color/overview_button</item>
+         <item name="android:tint">?attr/workspaceTextColor</item>
+-        <item name="android:textAllCaps">false</item>
++        <item name="android:drawablePadding">8dp</item>
++        <item name="android:textAllCaps">true</item>
++    </style>
++
++    <style name="OverviewActionButtonMini"
++        parent="@android:style/Widget.DeviceDefault.Button.Borderless">
++        <item name="android:drawableTint">@color/overview_button</item>
++        <item name="android:tint">?attr/workspaceTextColor</item>
++        <item name="android:minWidth">0dp</item>
+     </style>
+ </resources>
+\ No newline at end of file
+-- 
+2.56.1
+
