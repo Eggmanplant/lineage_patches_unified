@@ -1,0 +1,109 @@
+From 038a5ac8522a62f16ca4462d319e22695f94b331 Mon Sep 17 00:00:00 2001
+From: Someone <126160675+Eggmanplant@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:15:53 +0100
+Subject: [PATCH] frameworks/base: ExternalStorageProvider: Disable most
+ storage restrictions
+
+Change-Id: I717f5016afb5e6fd83ef7784ed4fc6833d3d88fb
+---
+ .../ExternalStorageProvider.java              | 77 +------------------
+ 1 file changed, 1 insertion(+), 76 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 2ae13c3b..7f9721cb 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -329,49 +329,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+      * @return true if path is restricted
+      */
+     private boolean isRestrictedPath(String rootId, String canonicalPath) {
+-        if (rootId == null || canonicalPath == null) {
+-            return true;
+-        }
+-
+-        final String rootPath;
+-        if (rootId.equalsIgnoreCase(ROOT_ID_PRIMARY_EMULATED)) {
+-            // Creates "/storage/emulated/<user-id>"
+-            rootPath = PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId();
+-        } else {
+-            // Creates "/storage/<volume-uuid>"
+-            rootPath = STORAGE_PATH + rootId;
+-        }
+-        List<java.nio.file.Path> restrictedPathList = Arrays.asList(
+-                Paths.get(rootPath, "Android", "data"),
+-                Paths.get(rootPath, "Android", "obb"),
+-                Paths.get(rootPath, "Android", "sandbox"));
+-        // We need to identify restricted parent paths which actually exist on the device
+-        List<java.nio.file.Path> validRestrictedPathsToCheck = restrictedPathList.stream().filter(
+-                Files::exists).collect(Collectors.toList());
+-
+-        boolean isRestricted = false;
+-        java.nio.file.Path filePathToCheck = Paths.get(rootPath, canonicalPath);
+-        try {
+-            while (filePathToCheck != null) {
+-                for (java.nio.file.Path restrictedPath : validRestrictedPathsToCheck) {
+-                    if (Files.isSameFile(restrictedPath, filePathToCheck)) {
+-                        isRestricted = true;
+-                        Log.v(TAG, "Restricting access for path: " + filePathToCheck);
+-                        break;
+-                    }
+-                }
+-                if (isRestricted) {
+-                    break;
+-                }
+-
+-                filePathToCheck = filePathToCheck.getParent();
+-            }
+-        } catch (Exception e) {
+-            Log.w(TAG, "Error in checking file equality check.", e);
+-            isRestricted = true;
+-        }
+-
+-        return isRestricted;
++        return false;
+     }
+ 
+ 
+@@ -389,39 +347,6 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     @Override
+     protected boolean shouldBlockDirectoryFromTree(@NonNull String documentId)
+             throws FileNotFoundException {
+-        final File dir = getFileForDocId(documentId, false);
+-        // The file is null or it is not a directory
+-        if (dir == null || !dir.isDirectory()) {
+-            return false;
+-        }
+-
+-        // Allow all directories on USB, including the root.
+-        if (isOnRemovableUsbStorage(documentId)) {
+-            return false;
+-        }
+-
+-        // Get canonical(!) path. Note that this path will have neither leading nor training "/".
+-        // This the root's path will be just an empty string.
+-        final String path = getPathFromDocId(documentId);
+-
+-        final String normalizedPath = normalizeAndFilterDefaultIgnorableCodepoints(path);
+-        // Block the root of the storage
+-        if (normalizedPath.isEmpty()) {
+-            return true;
+-        }
+-
+-        // Block /Download/ and /Android/ folders from the tree.
+-        if (equalIgnoringCase(normalizedPath, Environment.DIRECTORY_DOWNLOADS)
+-                || equalIgnoringCase(normalizedPath, Environment.DIRECTORY_ANDROID)) {
+-            return true;
+-        }
+-
+-        // This shouldn't really make a difference, but just in case - let's block hidden
+-        // directories as well.
+-        if (shouldHideDocument(documentId)) {
+-            return true;
+-        }
+-
+         return false;
+     }
+ 
+-- 
+2.56.1
+
